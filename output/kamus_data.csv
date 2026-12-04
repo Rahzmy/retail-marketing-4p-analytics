@@ -1,0 +1,30 @@
+Variabel,Kelompok,Tipe_Data,Rentang_atau_Kategori,Definisi_Bisnis
+ID,People,numeric,0 s.d. 11191,Pengenal unik pelanggan
+Year_Birth,People,numeric,1893 s.d. 2027,Tahun lahir pelanggan
+Education,People,character,"2n Cycle, Basic, graduation, Graduation, Master, MASTER, PhD, PhD ",Tingkat pendidikan terakhir pelanggan
+Marital_Status,People,character,"Absurd, Alone, Divorced, married, Married, Single, Single , Together, Widow, YOLO",Status pernikahan pelanggan
+Income,People,numeric,1730 s.d. 666666,Pendapatan rumah tangga tahunan pelanggan
+Kidhome,People,numeric,0 s.d. 7,Jumlah anak kecil di rumah tangga
+Teenhome,People,numeric,0 s.d. 2,Jumlah remaja di rumah tangga
+Dt_Customer,People,character,"665 nilai unik (cth: 01/01/2013, 01/01/2014, 01/02/2013)",Tanggal pelanggan terdaftar (format dd/mm/yyyy atau dd-mm-yyyy)
+Recency,People,numeric,0 s.d. 365,Jumlah hari sejak pembelian terakhir
+MntWines,Products,numeric,0 s.d. 1493,Nilai belanja produk anggur (wine) 2 tahun terakhir
+MntFruits,Products,numeric,0 s.d. 199,Nilai belanja produk buah-buahan 2 tahun terakhir
+MntMeatProducts,Products,numeric,-120 s.d. 1725,Nilai belanja produk daging 2 tahun terakhir
+MntFishProducts,Products,numeric,0 s.d. 259,Nilai belanja produk ikan 2 tahun terakhir
+MntSweetProducts,Products,numeric,0 s.d. 263,Nilai belanja produk manisan/dessert 2 tahun terakhir
+MntGoldProds,Products,numeric,0 s.d. 362,Nilai belanja produk kategori Gold 2 tahun terakhir
+NumDealsPurchases,Promotion,numeric,0 s.d. 15,Jumlah pembelian menggunakan diskon
+NumWebPurchases,Place,numeric,0 s.d. 27,Jumlah pembelian melalui situs web
+NumCatalogPurchases,Place,numeric,0 s.d. 28,Jumlah pembelian melalui katalog
+NumStorePurchases,Place,numeric,-3 s.d. 13,Jumlah pembelian langsung di toko fisik
+NumWebVisitsMonth,Place,numeric,0 s.d. 20,Jumlah kunjungan ke situs web pada bulan terakhir
+AcceptedCmp3,Promotion,numeric,0 s.d. 1,"Penerimaan penawaran kampanye ke-3 (1 = Ya, 0 = Tidak)"
+AcceptedCmp4,Promotion,numeric,0 s.d. 2,"Penerimaan penawaran kampanye ke-4 (1 = Ya, 0 = Tidak)"
+AcceptedCmp5,Promotion,numeric,0 s.d. 1,"Penerimaan penawaran kampanye ke-5 (1 = Ya, 0 = Tidak)"
+AcceptedCmp1,Promotion,numeric,0 s.d. 1,"Penerimaan penawaran kampanye ke-1 (1 = Ya, 0 = Tidak)"
+AcceptedCmp2,Promotion,numeric,0 s.d. 1,"Penerimaan penawaran kampanye ke-2 (1 = Ya, 0 = Tidak)"
+Complain,People,numeric,0 s.d. 1,"Indikator keluhan dalam 2 tahun terakhir (1 = Ya, 0 = Tidak)"
+Z_CostContact,Lainnya,numeric,3 s.d. 3,Kolom parameter konstanta internal biaya kontak dari sistem sumber
+Z_Revenue,Lainnya,numeric,11 s.d. 11,Kolom parameter konstanta internal revenue dari sistem sumber
+Response,Promotion,numeric,0 s.d. 9,"Penerimaan penawaran kampanye terakhir (1 = Ya, 0 = Tidak)"

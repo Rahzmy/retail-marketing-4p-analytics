@@ -1,0 +1,5 @@
+Segment_Pelanggan,Jumlah_Pelanggan,Proporsi_Pelanggan,Kontribusi_Revenue,Median_Income,Median_Spending,Rata2_Basket_Value,Rata2_Purchases,Rata2_WebVisits,Deals_Share_Persen,Campaign_Accept_Rate
+"1. VIP High-Spenders (Belanja Tinggi, Tanpa Anak)",506,22.6,50.8,75786,1346,76.6,19.1,2.8,5.5,53.4
+"2. Affluent Family (Belanja Tinggi, Dengan Anak)",616,27.5,40,61998,819,47.8,18.5,5.5,16.2,28.9
+"3. Potential / Under-Monetized (Income Tinggi, Belanja Rendah)",129,5.8,1.8,55563,198,21.1,8.5,4.5,19.1,7.8
+4. Budget / Deal-Oriented (Income & Belanja Rendah),989,44.2,7.3,34026,63,14.7,6,6.6,25.5,15.3

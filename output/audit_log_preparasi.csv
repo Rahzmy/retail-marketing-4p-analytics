@@ -1,0 +1,12 @@
+No,Tahap,Objek,Temuan,Jumlah_Terdampak,Tindakan,Alasan,Status
+1,Standardisasi Tipe,Income,Parsing numerik; gagal: 0,0,Income diubah menjadi numeric,Diperlukan untuk analisis statistik dan perhitungan daya beli,Diterapkan
+2,Standardisasi Tipe,Dt_Customer,Parsing tanggal dmy; gagal: 2,2,Konversi ke Date,Tanggal diperlukan untuk menghitung lama berlangganan,Diterapkan
+3,Normalisasi Teks,Kolom character,Sel trim whitespace: 2,2,Trim spasi awal/akhir,Mencegah duplikasi label kategori,Diterapkan
+4,Konsistensi Kategori,Education,Inkonsistensi kapitalisasi (graduation/MASTER/Phd): 2,2,"Seragamkan penulisan ke Title Case standar (Graduation, Master, PhD, Basic, 2n Cycle)",Mencegah pemecahan kategori pendidikan yang sama,Diterapkan
+5,Keunikan Data,Seluruh kolom,Baris duplikat identik: 2,2,Hapus baris duplikat identik,Menghindari double counting,Diterapkan
+6,Kewajaran Nilai,Year_Birth,Tahun lahir < 1925 (anomali usia > 90 tahun),5,Ganti dengan median tahun lahir (1970),Tahun lahir 1893-1900 tidak wajar untuk pelanggan aktif,Diterapkan
+7,Konsistensi Kategori,Marital_Status,"Kategori minor/tidak standar (Alone, Absurd, YOLO)",7,Gabungkan Alone -> Single; Absurd & YOLO -> Other,Menstandarkan kategori status pernikahan,Diterapkan
+8,Kewajaran Nilai,"Indikator Biner (Cmp1-5, Response, Complain)","Nilai di luar {0,1}: 2",2,Rekode nilai tidak valid (mis. 9) menjadi 0,Menjaga integritas kolom indikator biner,Diterapkan
+9,Kelengkapan & Kewajaran,Income,Missing NA (26) dan outlier ekstrem >200.000 (1),27,Imputasi median Income per Education + tambah kolom flag,Menjaga kelengkapan record sekaligus mencegah distorsi nilai ekstrem (666666),Diterapkan
+10,Audit Outlier Spending,Variabel Mnt*,Outlier IQR terdeteksi: 1138,1138,Dipertahankan tanpa penghapusan,Mencerminkan variasi daya beli alami pelanggan VIP/high-spender,Review
+11,Audit Konsistensi,Total_Spending vs Total_Purchases,Belanja > 0 dengan jumlah pembelian = 0,6,Dipertahankan & dicatat untuk verifikasi sistem POS,Kemungkinan transaksi khusus atau penyesuaian saldo,Review

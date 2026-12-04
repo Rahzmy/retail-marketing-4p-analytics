@@ -1,0 +1,31 @@
+Variabel,Kategori,Frekuensi,Persentase
+Education,2n Cycle,203,9.05
+Education,Basic,54,2.41
+Education,Graduation,1127,50.27
+Education,MASTER,1,0.04
+Education,Master,370,16.5
+Education,PhD,485,21.63
+Education,PhD ,1,0.04
+Education,graduation,1,0.04
+Marital_Status,Absurd,2,0.09
+Marital_Status,Alone,3,0.13
+Marital_Status,Divorced,232,10.35
+Marital_Status,Married,863,38.49
+Marital_Status,Single,481,21.45
+Marital_Status,Single ,1,0.04
+Marital_Status,Together,580,25.87
+Marital_Status,Widow,77,3.43
+Marital_Status,YOLO,2,0.09
+Marital_Status,married,1,0.04
+Kidhome,0,1293,57.67
+Kidhome,1,900,40.14
+Kidhome,2,48,2.14
+Kidhome,7,1,0.04
+Teenhome,0,1160,51.74
+Teenhome,1,1030,45.94
+Teenhome,2,52,2.32
+Complain,0,2221,99.06
+Complain,1,21,0.94
+Response,0,1907,85.06
+Response,1,334,14.9
+Response,9,1,0.04
