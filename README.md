@@ -38,4 +38,6 @@ Jalankan aplikasi dashboard dari folder utama proyek:
 ```r
 shiny::runApp("app.R")
 ```
+atau dengan klik link berikut:
+https://rahmadazmy.shinyapps.io/retail-marketing-4p-analytics-bnsp-project/
 > **Catatan:** Paket R yang digunakan antara lain `shiny`, `bslib`, `tidyverse`, `readr`, `scales`, `lubridate`, dan `DT`. Jika belum terpasang, `app.R` akan menginstalnya secara otomatis saat pertama kali dijalankan.
