@@ -1,6 +1,6 @@
 # Customer Personality Analysis & BI Dashboard — PT Santapan Nusantara Retail
 
-Proyek analisis data *end-to-end* (Modul 1–7, standar FR.IA.04A) mencakup audit kualitas data, pembersihan & rekayasa fitur, eksplorasi lintas dimensi pemasaran **4P (People, Product, Promotion, Place)**, segmentasi pelanggan berbasis aturan bisnis, hingga dashboard interaktif menggunakan **R Shiny**.
+Proyek analisis data *end-to-end* menggunakan data dummy mencakup audit kualitas data, pembersihan & rekayasa fitur, eksplorasi lintas dimensi pemasaran **4P (People, Product, Promotion, Place)**, segmentasi pelanggan berbasis aturan bisnis, hingga dashboard interaktif menggunakan **R Shiny**.
 
 ## Struktur Repository
 
