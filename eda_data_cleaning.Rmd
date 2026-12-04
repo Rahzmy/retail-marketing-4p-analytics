@@ -1,0 +1,1228 @@
+---
+title: "Analisis Kepribadian Pelanggan (Customer Personality Analysis)"
+subtitle: "Studi Kasus PT Santapan Nusantara Retail — Skema Sertifikasi Data Analyst (FR.IA.04A)"
+author: "Data Analyst"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+    number_sections: true
+    theme: flatly
+    code_folding: hide
+    df_print: paged
+---
+
+# Panduan dan Ruang Lingkup
+
+Dokumen ini merupakan laporan analisis data **end-to-end** untuk studi kasus **PT Santapan Nusantara Retail (fiktif)** sesuai standar **FR.IA.04A Skema Sertifikasi Data Analyst**, dengan penekanan pada eksplorasi visual hubungan antar kelompok variabel **People, Product, Promotion, dan Place**, serta dokumentasi lengkap mengenai **fungsi R** dan **rumus matematis/statistik** yang digunakan pada setiap tahapan:
+
+1. **Modul 1 — Identifikasi Kebutuhan Bisnis:** Tujuan bisnis, 4+ pertanyaan analitik terukur, matriks kebutuhan data, dan pemetaan pemangku kepentingan.
+2. **Modul 2 — Pengumpulan & Profiling Data:** Dokumentasi sumber data, periode, potensi bias/keterbatasan, profiling awal, dan kamus data lengkap beserta rentang/kategori nilai.
+3. **Modul 3 — Telaah Data (EDA & Visualisasi):** Statistik deskriptif numerik, distribusi kategorik, **visualisasi eksploratif lengkap pendamping setiap tabel** yang menghubungkan *People–Product–Promotion–Place*, serta pola awal & hipotesis.
+4. **Modul 4 — Validasi & Pembersihan Data:** Pemeriksaan kualitas data (kelengkapan, keunikan, kewajaran nilai, konsistensi), deteksi outlier metode IQR, *data cleaning log*, serta ekspor *clean dataset*.
+5. **Modul 5 — Penentuan Objek Data & Segmentasi Berbasis Aturan Bisnis:** Unit analisis, *feature engineering* beserta rumus dan justifikasinya, serta segmentasi pelanggan berbasis aturan bisnis (*business rules*) lengkap dengan visualisasi profil segmen.
+6. **Modul 6 — Business Intelligence, Korelasi vs Kausalitas & Confounder:** Ringkasan KPI dashboard, 3+ insight terhubung antar dimensi, evaluasi korelasi vs kausalitas, dan identifikasi faktor pengganggu (*confounder*).
+7. **Modul 7 — Rekomendasi Strategis & Keterbatasan:** Rekomendasi pemasaran konkret & terukur serta keterbatasan analisis.
+
+Seluruh file hasil proses dan grafik resolusi tinggi diekspor ke folder `output/` untuk kebutuhan dashboard interaktif (Shiny / BI Tools) dan pelaporan.
+
+# 0. Setup Lingkungan Kerja
+
+**Fungsi R yang Digunakan pada Tahap Setup:**
+
+- `knitr::opts_chunk$set()`: Mengatur opsi global seluruh *code chunk* R Markdown (menampilkan kode dengan `code_folding`, menyembunyikan *warning/message*, mengatur ukuran grafik $9.5 \times 5.5$ inci, serta menyimpan hasil gambar ke folder `output/figures/`).
+- `installed.packages()` & `install.packages()`: Memeriksa ketersediaan pustaka (*packages*) dan menginstal paket yang belum tersedia secara otomatis.
+- `lapply(..., library, character.only = TRUE)`: Memuat seluruh pustaka yang dibutuhkan (`tidyverse`, `readr`, `janitor`, `lubridate`, `skimr`, `knitr`, `scales`, `corrplot`) ke dalam sesi R.
+- `theme_set(theme_minimal())` & `options(scipen = 999)`: Menyeragamkan tema visual grafik `ggplot2` dan menonaktifkan notasi ilmiah (*scientific notation*) agar angka besar terbaca utuh.
+- `dir.create()`: Membuat direktori `output/` dan `output/figures/` untuk menyimpan artefak dataset dan visualisasi.
+
+```{r setup}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 9.5,
+  fig.height = 5.5,
+  fig.path = "output/figures/",
+  dev = c("png")
+)
+
+packages <- c("tidyverse", "readr", "janitor", "lubridate", "skimr", "knitr", "scales", "corrplot")
+missing_pkg <- packages[!packages %in% rownames(installed.packages())]
+if (length(missing_pkg)) install.packages(missing_pkg, repos = "https://cloud.r-project.org")
+invisible(lapply(packages, library, character.only = TRUE))
+
+theme_set(theme_minimal(base_size = 12))
+options(scipen = 999)
+dir.create("output", showWarnings = FALSE, recursive = TRUE)
+dir.create("output/figures", showWarnings = FALSE, recursive = TRUE)
+```
+
+---
+
+# Modul 1: Identifikasi Kebutuhan Pengelolaan Data untuk Proses Bisnis
+
+**Fungsi R yang Digunakan pada Modul 1:**
+
+- `tibble::tribble()`: Menyusun tabel terstruktur secara baris-per-baris (*row-wise*) untuk mendokumentasikan matriks kebutuhan data dan pemetaan pemangku kepentingan.
+- `knitr::kable()`: Merender objek data frame/tibble menjadi tabel HTML/Markdown yang rapi.
+
+## 1.1 Tujuan Bisnis & Pertanyaan Analitik Terukur
+
+**Tujuan Bisnis:**
+Membantu Manajemen Pemasaran PT Santapan Nusantara Retail memahami profil pelanggan bernilai tinggi, memetakan preferensi kategori produk dan kanal penjualan per segmen, serta mengevaluasi efektivitas kampanye promosi agar alokasi anggaran pemasaran lebih efisien dan tepat sasaran.
+
+```{r business-matrix}
+matriks_kebutuhan <- tribble(
+  ~ID, ~Dimensi, ~Pertanyaan_Analitik_Terukur, ~Variabel_Dibutuhkan, ~Sumber_Data, ~Output_Analisis,
+  "PB1", "People", "Profil pelanggan seperti apa (usia, pendidikan, status pernikahan, pendapatan, jumlah anak) yang memberikan rata-rata dan total belanja terbesar?", "ID, Year_Birth, Education, Marital_Status, Income, Kidhome, Teenhome, Total_Spending", "marketing_campaign.csv (CRM Pelanggan)", "Profil demografi & visualisasi perbandingan spending",
+  "PB2", "Product", "Kategori produk apa (Wines, Fruits, Meat, Fish, Sweet, Gold) yang mendominasi kontribusi pendapatan dan bagaimana proporsinya pada tiap segmen pelanggan?", "MntWines, MntFruits, MntMeatProducts, MntFishProducts, MntSweetProducts, MntGoldProds, Segment", "marketing_campaign.csv (Transaksi 2 Tahun)", "Agregasi kategori & visualisasi komposisi produk",
+  "PB3", "Promotion", "Kampanye mana (Cmp1-Cmp5 & Response) yang memiliki acceptance rate tertinggi, dan bagaimana perbedaan belanja antara pelanggan yang merespons vs tidak merespons?", "AcceptedCmp1-5, Response, NumDealsPurchases, Income, Recency, Total_Spending", "marketing_campaign.csv (Log Kampanye)", "Acceptance rate, profil responden & perbandingan belanja",
+  "PB4", "Place", "Kanal pembelian mana (Web, Catalog, Store) yang menyumbang transaksi terbanyak dan berkaitan dengan nilai belanja tinggi?", "NumWebPurchases, NumCatalogPurchases, NumStorePurchases, Total_Spending", "marketing_campaign.csv (Log Kanal)", "Distribusi transaksi kanal & korelasi terhadap spending",
+  "PB5", "Place & Digital", "Bagaimana hubungan antara frekuensi kunjungan website bulanan (NumWebVisitsMonth) dengan pembelian melalui web (NumWebPurchases) serta sensitivitas diskon?", "NumWebVisitsMonth, NumWebPurchases, NumDealsPurchases, Income", "marketing_campaign.csv (Web Analytics)", "Scatterplot pola kunjungan vs transaksi web",
+  "PB6", "Kualitas Data", "Masalah kualitas data apa saja yang terdapat pada dataset mentah dan bagaimana strategi penanganannya agar siap digunakan?", "Seluruh 29 variabel", "marketing_campaign.csv", "Audit kualitas data, clean dataset & cleaning log"
+)
+knitr::kable(matriks_kebutuhan, caption = "Tabel 1.1 Matriks Kebutuhan Data dan Pertanyaan Analitik")
+```
+
+## 1.2 Pemangku Kepentingan (Stakeholders)
+
+```{r stakeholders}
+stakeholder <- tribble(
+  ~Stakeholder, ~Kepentingan_Utama, ~Keputusan_Bisnis_yang_Didukung,
+  "Kepala & Manajemen Pemasaran", "Mengetahui profil pelanggan ideal, produk unggulan, dan efektivitas historis kampanye promosi", "Penentuan target segmen kampanye, prioritas produk promosi, dan efisiensi anggaran pemasaran",
+  "Tim CRM & Retensi", "Memahami pola respons kampanye, frekuensi pembelian diskon, keluhan, dan recency pelanggan", "Perancangan program loyalitas, personalisasi penawaran, dan pencegahan churn",
+  "Tim Penjualan & Operasional Kanal", "Mengetahui performa kanal toko fisik, katalog, dan situs web serta konversi pengunjung web", "Pengelolaan stok tiap kanal, strategi omnichannel, dan perbaikan konversi website",
+  "Tim Data & Business Intelligence", "Memastikan validitas data, definisi variabel yang konsisten, dan ketersediaan dashboard interaktif", "Tata kelola data (data governance) dan pemantauan KPI rutin"
+)
+knitr::kable(stakeholder, caption = "Tabel 1.2 Pemangku Kepentingan dan Kebutuhannya")
+```
+
+---
+
+# Modul 2: Mengumpulkan Data & Profiling Awal
+
+**Fungsi R & Rumus yang Digunakan pada Modul 2:**
+
+- **Fungsi Impor & Deteksi Format:**
+  - `file.exists()`: Memeriksa keberadaan file CSV target di direktori kerja.
+  - `readLines(..., n = 1)` & `grepl()`: Membaca baris header pertama untuk mendeteksi pemisah kolom (*delimiter*: tab `\t`, titik koma `;`, atau koma `,`) secara otomatis.
+  - `readr::read_delim()`: Membaca dataset ke dalam R dengan mendefinisikan variasi teks kosong (`""`, `"NA"`, `"N/A"`, `"null"`, `"NULL"`) sebagai nilai hilang (`NA`).
+  - `lubridate::dmy()`: Mengonversi string tanggal berformat *day-month-year* (`dd/mm/yyyy` atau `dd-mm-yyyy`) menjadi objek tanggal (`Date`).
+- **Fungsi Audit Struktur & Kamus Data:**
+  - `dplyr::glimpse()`, `nrow()`, `ncol()`, `dim()`: Menampilkan ringkasan struktur kolom, tipe data, dan dimensi baris $\times$ kolom.
+  - `duplicated()` & `dplyr::count() |> filter(n > 1)`: Mendeteksi baris duplikat identik maupun duplikasi pada pengenal unik (`ID`).
+  - `vapply(..., is.na, ...)` & `dplyr::n_distinct()`: Menghitung jumlah nilai hilang dan kardinalitas (jumlah nilai unik) setiap variabel secara efisien.
+  - `write_csv()`: Menyimpan salinan data mentah dan tabel hasil audit ke dalam format CSV.
+- **Rumus Audit Kelengkapan & Kardinalitas:**
+  $$\text{Jumlah Missing}_j = \sum_{i=1}^{N} \mathbb{I}(x_{ij} = \text{NA}), \qquad \text{Persentase Missing}_j = \left( \frac{\sum_{i=1}^{N} \mathbb{I}(x_{ij} = \text{NA})}{N} \right) \times 100\%$$
+  di mana $N$ adalah total baris pelanggan dan $\mathbb{I}(\cdot)$ adalah fungsi indikator bernilai $1$ jika kondisi terpenuhi dan $0$ jika tidak.
+
+## 2.1 Import & Dokumentasi Sumber Data
+
+Letakkan file CSV di folder yang sama dengan file `.Rmd` ini (`marketing_campaign_peserta.csv` atau `marketing_campaign.csv`).
+
+```{r import}
+candidate_files <- c("marketing_campaign_peserta.csv", "marketing_campaign.csv")
+data_path <- candidate_files[file.exists(candidate_files)][1]
+if (is.na(data_path)) {
+  stop("CSV tidak ditemukan. Letakkan 'marketing_campaign_peserta.csv' atau 'marketing_campaign.csv' di folder yang sama dengan RMD.")
+}
+
+first_line <- readLines(data_path, n = 1, warn = FALSE)
+delim_used <- if (grepl("\t", first_line)) "\t" else if (grepl(";", first_line)) ";" else ","
+
+data_raw <- readr::read_delim(
+  data_path,
+  delim = delim_used,
+  show_col_types = FALSE,
+  na = c("", "NA", "N/A", "null", "NULL")
+)
+write_csv(data_raw, "output/data_raw_copy.csv")
+
+dt_preview <- suppressWarnings(lubridate::dmy(as.character(data_raw$Dt_Customer)))
+periode_registrasi <- if (all(is.na(dt_preview))) {
+  "Tidak terdeteksi"
+} else {
+  paste0(min(dt_preview, na.rm = TRUE), " s.d. ", max(dt_preview, na.rm = TRUE))
+}
+
+dok_sumber <- tribble(
+  ~Atribut_Sumber, ~Dokumentasi,
+  "Nama File", data_path,
+  "Format & Delimiter", paste0("CSV (delimiter: '", ifelse(delim_used == "\t", "\\t", delim_used), "')"),
+  "Jumlah Baris & Kolom", paste0(nrow(data_raw), " baris (pelanggan) x ", ncol(data_raw), " kolom (variabel)"),
+  "Periode Pendaftaran (Dt_Customer)", periode_registrasi,
+  "Cakupan Waktu Belanja", "Akumulasi nilai belanja & respons dalam 2 tahun terakhir sebelum tanggal snapshot",
+  "Potensi Bias & Keterbatasan", "1) Data observasional snapshot (bukan log transaksi harian) sehingga urutan waktu antar pembelian tidak diketahui; 2) Tidak ada biaya kampanye aktual (Z_CostContact & Z_Revenue bernilai konstan) sehingga ROI finansial langsung tidak dapat dihitung; 3) Tidak tersedia informasi wilayah geografis maupun margin produk."
+)
+knitr::kable(dok_sumber, caption = "Tabel 2.1 Dokumentasi Sumber Data dan Keterbatasan")
+```
+
+## 2.2 Profiling Struktur, Duplikasi & Missing Value Awal
+
+```{r preview-profile}
+glimpse(data_raw)
+
+duplicate_rows <- sum(duplicated(data_raw))
+id_duplicates <- if ("ID" %in% names(data_raw)) data_raw |> count(ID) |> filter(n > 1) else tibble()
+
+tibble(
+  Audit_Awal = c("Dimensi Dataset", "Baris Duplikat Identik", "ID Pelanggan Duplikat", "Total Sel Missing (NA)"),
+  Hasil = c(
+    paste(dim(data_raw), collapse = " x "),
+    as.character(duplicate_rows),
+    as.character(nrow(id_duplicates)),
+    as.character(sum(is.na(data_raw)))
+  )
+) |> knitr::kable(caption = "Tabel 2.2 Ringkasan Audit Struktur Awal")
+
+missing_awal <- tibble(
+  Variabel = names(data_raw),
+  Missing = vapply(data_raw, function(x) sum(is.na(x)), integer(1)),
+  Persentase = round(100 * vapply(data_raw, function(x) mean(is.na(x)), numeric(1)), 2),
+  Unique = vapply(data_raw, function(x) dplyr::n_distinct(x, na.rm = TRUE), integer(1))
+) |> arrange(desc(Missing), Variabel)
+
+knitr::kable(missing_awal, caption = "Tabel 2.3 Audit Missing Value dan Kardinalitas Awal")
+write_csv(missing_awal, "output/audit_missing_awal.csv")
+```
+
+## 2.3 Kamus Data Lengkap (Kelompok, Tipe, Rentang/Kategori Nilai & Definisi Bisnis)
+
+```{r dictionary}
+kelompok_var <- c(
+  ID = "People", Year_Birth = "People", Education = "People", Marital_Status = "People",
+  Income = "People", Kidhome = "People", Teenhome = "People", Dt_Customer = "People",
+  Recency = "People", Complain = "People",
+  MntWines = "Products", MntFruits = "Products", MntMeatProducts = "Products",
+  MntFishProducts = "Products", MntSweetProducts = "Products", MntGoldProds = "Products",
+  NumDealsPurchases = "Promotion", AcceptedCmp1 = "Promotion", AcceptedCmp2 = "Promotion",
+  AcceptedCmp3 = "Promotion", AcceptedCmp4 = "Promotion", AcceptedCmp5 = "Promotion",
+  Response = "Promotion",
+  NumWebPurchases = "Place", NumCatalogPurchases = "Place", NumStorePurchases = "Place",
+  NumWebVisitsMonth = "Place",
+  Z_CostContact = "Lainnya", Z_Revenue = "Lainnya"
+)
+
+definisi <- c(
+  ID = "Pengenal unik pelanggan",
+  Year_Birth = "Tahun lahir pelanggan",
+  Education = "Tingkat pendidikan terakhir pelanggan",
+  Marital_Status = "Status pernikahan pelanggan",
+  Income = "Pendapatan rumah tangga tahunan pelanggan",
+  Kidhome = "Jumlah anak kecil di rumah tangga",
+  Teenhome = "Jumlah remaja di rumah tangga",
+  Dt_Customer = "Tanggal pelanggan terdaftar (format dd/mm/yyyy atau dd-mm-yyyy)",
+  Recency = "Jumlah hari sejak pembelian terakhir",
+  Complain = "Indikator keluhan dalam 2 tahun terakhir (1 = Ya, 0 = Tidak)",
+  MntWines = "Nilai belanja produk anggur (wine) 2 tahun terakhir",
+  MntFruits = "Nilai belanja produk buah-buahan 2 tahun terakhir",
+  MntMeatProducts = "Nilai belanja produk daging 2 tahun terakhir",
+  MntFishProducts = "Nilai belanja produk ikan 2 tahun terakhir",
+  MntSweetProducts = "Nilai belanja produk manisan/dessert 2 tahun terakhir",
+  MntGoldProds = "Nilai belanja produk kategori Gold 2 tahun terakhir",
+  NumDealsPurchases = "Jumlah pembelian menggunakan diskon",
+  AcceptedCmp1 = "Penerimaan penawaran kampanye ke-1 (1 = Ya, 0 = Tidak)",
+  AcceptedCmp2 = "Penerimaan penawaran kampanye ke-2 (1 = Ya, 0 = Tidak)",
+  AcceptedCmp3 = "Penerimaan penawaran kampanye ke-3 (1 = Ya, 0 = Tidak)",
+  AcceptedCmp4 = "Penerimaan penawaran kampanye ke-4 (1 = Ya, 0 = Tidak)",
+  AcceptedCmp5 = "Penerimaan penawaran kampanye ke-5 (1 = Ya, 0 = Tidak)",
+  Response = "Penerimaan penawaran kampanye terakhir (1 = Ya, 0 = Tidak)",
+  NumWebPurchases = "Jumlah pembelian melalui situs web",
+  NumCatalogPurchases = "Jumlah pembelian melalui katalog",
+  NumStorePurchases = "Jumlah pembelian langsung di toko fisik",
+  NumWebVisitsMonth = "Jumlah kunjungan ke situs web pada bulan terakhir",
+  Z_CostContact = "Kolom parameter konstanta internal biaya kontak dari sistem sumber",
+  Z_Revenue = "Kolom parameter konstanta internal revenue dari sistem sumber"
+)
+
+get_range_or_cats <- function(col_vec) {
+  non_na <- na.omit(col_vec)
+  if (length(non_na) == 0) return("Semua NA")
+  if (is.numeric(non_na)) {
+    paste0(round(min(non_na), 2), " s.d. ", round(max(non_na), 2))
+  } else {
+    u_vals <- sort(unique(as.character(non_na)))
+    if (length(u_vals) <= 10) {
+      paste(u_vals, collapse = ", ")
+    } else {
+      paste0(length(u_vals), " nilai unik (cth: ", paste(head(u_vals, 3), collapse = ", "), ")")
+    }
+  }
+}
+
+kamus_data <- tibble(
+  Variabel = names(data_raw),
+  Kelompok = unname(kelompok_var[names(data_raw)]),
+  Tipe_Data = vapply(data_raw, function(x) paste(class(x), collapse = "/"), character(1)),
+  Rentang_atau_Kategori = vapply(data_raw, get_range_or_cats, character(1)),
+  Definisi_Bisnis = unname(definisi[names(data_raw)])
+)
+kamus_data$Kelompok[is.na(kamus_data$Kelompok)] <- "Lainnya"
+kamus_data$Definisi_Bisnis[is.na(kamus_data$Definisi_Bisnis)] <- "Definisi belum tersedia; verifikasi pemilik data"
+
+knitr::kable(kamus_data, caption = "Tabel 2.4 Kamus Data Seluruh Variabel")
+write_csv(kamus_data, "output/kamus_data.csv")
+```
+
+---
+
+# Modul 3: Menelaah Data (Statistik Deskriptif & Visualisasi EDA)
+
+**Fungsi R & Rumus Statistik yang Digunakan pada Modul 3:**
+
+- **Fungsi Manipulasi & Agregasi Data:**
+  - `readr::parse_number()`: Mengekstrak angka murni dari teks mata uang/angka pada kolom `Income`.
+  - `stringr::str_to_title()`, `trimws()`, `dplyr::recode()`: Menyeragamkan kapitalisasi kategori `Education` sementara untuk ringkasan EDA.
+  - `dplyr::mutate()`, `rowSums(across(...))`: Menghitung total belanja (`Total_Spending`), total pembelian (`Total_Purchases`), total anak (`Total_Children`), dan indikator penerima kampanye (`Any_Campaign_Accepted`).
+  - `purrr::map_dfr()`: Melakukan iterasi perhitungan statistik deskriptif dan distribusi frekuensi untuk seluruh kolom sekaligus dan menggabungkan hasilnya menjadi satu tabel.
+  - `tidyr::pivot_longer()`: Mengubah struktur tabel dari format lebar (*wide*) menjadi memanjang (*long*) agar mudah divisualisasikan menggunakan `ggplot2`.
+  - `dplyr::group_by()` & `dplyr::summarise()`: Mengelompokkan data berdasarkan kategori (pendidikan, anak, usia, respons kampanye) dan menghitung ukuran pemusatan serta penyebaran.
+  - `cut()` & `dplyr::ntile()`: Mengelompokkan variabel numerik kontinu (`Age_approx`, `Income`) menjadi interval kelompok usia dan kuantil pendapatan.
+- **Fungsi Visualisasi & Korelasi:**
+  - `ggplot2::ggplot()`, `geom_col()`, `geom_boxplot()`, `geom_point()`, `geom_jitter()`, `geom_smooth(method = "lm" / "loess")`, `facet_wrap()`, `coord_flip()`: Membuat diagram batang, diagram kotak (*boxplot*), *scatterplot*, dan kurva tren linier maupun non-linier (LOESS).
+  - `stats::cor(..., method = "spearman")` & `corrplot::corrplot()`: Menghitung dan memvisualisasikan matriks korelasi peringkat Spearman antar variabel numerik.
+- **Rumus Statistik Deskriptif, Proporsi & Korelasi yang Digunakan:**
+  - **Rata-rata (*Mean*):** $\bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i$
+  - **Simpangan Baku (*Standard Deviation*):** $s = \sqrt{\frac{1}{n-1} \sum_{i=1}^{n} (x_i - \bar{x})^2}$
+  - **Kuartil & Median:** $Q_1 = P_{25}$, $\text{Median } (Q_2) = P_{50}$, $Q_3 = P_{75}$
+  - **Pangsa Belanja Kategori Produk ($k$):**
+    $$\text{Pangsa}_k = \frac{\sum_{i=1}^{n} \text{Belanja}_{i,k}}{\sum_{i=1}^{n} \text{Total\_Spending}_i} \times 100\%$$
+  - **Tingkat Penerimaan Kampanye (*Acceptance Rate*):**
+    $$\text{Acceptance Rate}_c = \frac{\sum_{i=1}^{n} \mathbb{I}(\text{Kampanye}_{i,c} = 1)}{n} \times 100\%$$
+  - **Korelasi Peringkat Spearman ($\rho$):**
+    $$\rho = 1 - \frac{6 \sum_{i=1}^{n} d_i^2}{n(n^2 - 1)}$$
+    di mana $d_i = \text{rank}(x_i) - \text{rank}(y_i)$ adalah selisih peringkat antar dua variabel pada observasi ke-$i$. Korelasi Spearman dipilih karena tahan terhadap distribusi miring (*skewed*) dan hubungan monotonik non-linier.
+
+## 3.1 Statistik Deskriptif Numerik & Distribusi Frekuensi Kategorik
+
+```{r eda-view}
+data_eda <- data_raw
+if ("Income" %in% names(data_eda)) data_eda$Income <- readr::parse_number(as.character(data_eda$Income))
+if ("Dt_Customer" %in% names(data_eda)) data_eda$Dt_Customer <- suppressWarnings(lubridate::dmy(as.character(data_eda$Dt_Customer)))
+
+# Normalisasi teks dasar untuk tampilan ringkasan EDA agar kategori konsisten
+if ("Education" %in% names(data_eda)) {
+  data_eda$Education_Std <- stringr::str_to_title(trimws(data_eda$Education))
+  data_eda$Education_Std <- dplyr::recode(data_eda$Education_Std, "Phd" = "PhD", "2n Cycle" = "2n Cycle")
+} else {
+  data_eda$Education_Std <- NA_character_
+}
+
+vars_spending <- intersect(c("MntWines", "MntFruits", "MntMeatProducts", "MntFishProducts", "MntSweetProducts", "MntGoldProds"), names(data_eda))
+vars_channel <- intersect(c("NumWebPurchases", "NumCatalogPurchases", "NumStorePurchases"), names(data_eda))
+vars_campaign <- intersect(c("AcceptedCmp1", "AcceptedCmp2", "AcceptedCmp3", "AcceptedCmp4", "AcceptedCmp5", "Response"), names(data_eda))
+
+ref_year_eda <- max(year(data_eda$Dt_Customer), na.rm = TRUE)
+data_eda <- data_eda |>
+  mutate(
+    Age_approx = if ("Year_Birth" %in% names(data_eda)) ref_year_eda - Year_Birth else NA_real_,
+    Total_Spending = if (length(vars_spending) > 0) rowSums(across(all_of(vars_spending)), na.rm = TRUE) else NA_real_,
+    Total_Purchases = if (length(vars_channel) > 0) rowSums(across(all_of(vars_channel)), na.rm = TRUE) else NA_real_,
+    Total_Children = if (all(c("Kidhome", "Teenhome") %in% names(data_eda))) Kidhome + Teenhome else NA_real_,
+    Any_Campaign_Accepted = if (length(vars_campaign) > 0) as.integer(rowSums(across(all_of(vars_campaign)), na.rm = TRUE) > 0) else NA_integer_
+  )
+```
+
+```{r numeric-summary}
+num_cols <- names(data_eda)[vapply(data_eda, is.numeric, logical(1))]
+stat_numerik <- map_dfr(num_cols, function(v) {
+  x <- data_eda[[v]]
+  tibble(
+    Variabel = v,
+    N = sum(!is.na(x)),
+    Missing = sum(is.na(x)),
+    Mean = round(mean(x, na.rm = TRUE), 2),
+    SD = round(sd(x, na.rm = TRUE), 2),
+    Min = round(min(x, na.rm = TRUE), 2),
+    Q1 = round(quantile(x, 0.25, na.rm = TRUE), 2),
+    Median = round(median(x, na.rm = TRUE), 2),
+    Q3 = round(quantile(x, 0.75, na.rm = TRUE), 2),
+    Max = round(max(x, na.rm = TRUE), 2)
+  )
+})
+knitr::kable(stat_numerik, caption = "Tabel 3.1 Statistik Deskriptif Variabel Numerik")
+write_csv(stat_numerik, "output/statistik_numerik.csv")
+```
+
+```{r categorical-summary}
+cat_cols <- intersect(c("Education", "Marital_Status", "Kidhome", "Teenhome", "Complain", "Response"), names(data_eda))
+frekuensi_kategorik <- map_dfr(cat_cols, function(v) {
+  data_eda |>
+    count(.data[[v]], name = "Frekuensi") |>
+    mutate(
+      Variabel = v,
+      Kategori = ifelse(is.na(.data[[v]]), "Missing (NA)", as.character(.data[[v]])),
+      Persentase = round(100 * Frekuensi / sum(Frekuensi), 2)
+    ) |>
+    select(Variabel, Kategori, Frekuensi, Persentase)
+})
+knitr::kable(frekuensi_kategorik, caption = "Tabel 3.2 Distribusi Frekuensi Variabel Kategorik & Biner")
+write_csv(frekuensi_kategorik, "output/frekuensi_kategorik.csv")
+```
+
+## 3.2 Visualisasi EDA Lintas Dimensi (Pendamping Setiap Tabel Analisis)
+
+Setiap tabel ringkasan pada bagian ini disertai grafik visual yang memperjelas perbandingan antar kategori dan antar dimensi **People, Product, Promotion, dan Place**:
+
+### Tabel & Visualisasi 1 (People): Profil Pendapatan & Belanja Berdasarkan Tingkat Pendidikan
+
+```{r viz-1-people-education-table-and-plot}
+ringkasan_pendidikan <- data_eda |>
+  filter(!is.na(Education_Std)) |>
+  group_by(Education = Education_Std) |>
+  summarise(
+    N = n(),
+    Proporsi_Persen = round(100 * n() / nrow(data_eda), 1),
+    Mean_Income = round(mean(Income[Income < 200000], na.rm = TRUE), 1),
+    Median_Income = round(median(Income[Income < 200000], na.rm = TRUE), 1),
+    Mean_Spending = round(mean(Total_Spending, na.rm = TRUE), 1),
+    Median_Spending = round(median(Total_Spending, na.rm = TRUE), 1),
+    .groups = "drop"
+  ) |>
+  arrange(desc(Mean_Spending))
+
+knitr::kable(ringkasan_pendidikan, caption = "Tabel 3.3 Profil Pendapatan dan Belanja Berdasarkan Tingkat Pendidikan")
+write_csv(ringkasan_pendidikan, "output/ringkasan_pendidikan.csv")
+
+p1_edu_bar <- ringkasan_pendidikan |>
+  select(Education, Mean_Income, Mean_Spending) |>
+  pivot_longer(cols = c(Mean_Income, Mean_Spending), names_to = "Metrik", values_to = "Nilai") |>
+  mutate(Metrik = recode(Metrik, Mean_Income = "Rata-Rata Income ($)", Mean_Spending = "Rata-Rata Total Spending ($)")) |>
+  ggplot(aes(x = reorder(Education, Nilai), y = Nilai, fill = Metrik)) +
+  geom_col(show.legend = FALSE) +
+  geom_text(aes(label = label_comma(accuracy = 1)(Nilai)), hjust = -0.1, size = 3.5) +
+  coord_flip() +
+  facet_wrap(~ Metrik, scales = "free_x") +
+  scale_y_continuous(labels = label_comma(), expand = expansion(mult = c(0, 0.22))) +
+  scale_fill_manual(values = c("Rata-Rata Income ($)" = "#1D3557", "Rata-Rata Total Spending ($)" = "#2A9D8F")) +
+  labs(
+    title = "Visualisasi 1A (People): Perbandingan Rata-Rata Income & Total Spending per Pendidikan",
+    subtitle = "Kelompok PhD, Master, dan Graduation unggul jauh pada pendapatan maupun belanja dibanding Basic",
+    x = NULL,
+    y = "Nilai ($)"
+  )
+print(p1_edu_bar)
+
+p1_edu_box <- data_eda |>
+  filter(!is.na(Income), Income < 200000, !is.na(Education_Std)) |>
+  ggplot(aes(x = reorder(Education_Std, Income, median), y = Income, fill = Education_Std)) +
+  geom_boxplot(alpha = 0.85, show.legend = FALSE) +
+  scale_y_continuous(labels = label_comma()) +
+  scale_fill_brewer(palette = "Blues") +
+  labs(
+    title = "Visualisasi 1B (People): Sebaran Pendapatan Tahunan per Tingkat Pendidikan",
+    subtitle = "Menampilkan median, kuartil (IQR), dan variasi pendapatan pada setiap tingkat pendidikan",
+    x = "Tingkat Pendidikan (Education)",
+    y = "Pendapatan Tahunan (Income)"
+  )
+print(p1_edu_box)
+```
+
+### Tabel & Visualisasi 2 (People → Product): Dampak Jumlah Tanggungan Anak & Income terhadap Belanja
+
+```{r viz-2-people-children-and-income}
+ringkasan_anak <- data_eda |>
+  filter(!is.na(Total_Children)) |>
+  mutate(Kelompok_Anak = ifelse(Total_Children >= 3, ">= 3 Anak", paste0(Total_Children, " Anak"))) |>
+  group_by(Kelompok_Anak) |>
+  summarise(
+    N = n(),
+    Proporsi_Persen = round(100 * n() / nrow(data_eda), 1),
+    Mean_Spending = round(mean(Total_Spending, na.rm = TRUE), 1),
+    Median_Spending = round(median(Total_Spending, na.rm = TRUE), 1),
+    .groups = "drop"
+  )
+
+knitr::kable(ringkasan_anak, caption = "Tabel 3.4 Ringkasan Rata-Rata dan Median Belanja Berdasarkan Jumlah Anak")
+write_csv(ringkasan_anak, "output/ringkasan_jumlah_anak.csv")
+
+p2_anak <- ringkasan_anak |>
+  select(Kelompok_Anak, Mean_Spending, Median_Spending) |>
+  pivot_longer(cols = c(Mean_Spending, Median_Spending), names_to = "Statistik", values_to = "Nilai") |>
+  mutate(Statistik = recode(Statistik, Mean_Spending = "Mean Spending ($)", Median_Spending = "Median Spending ($)")) |>
+  ggplot(aes(x = Kelompok_Anak, y = Nilai, fill = Statistik)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = label_comma(accuracy = 1)(Nilai)), position = position_dodge(width = 0.9), vjust = -0.35, size = 3.4) +
+  scale_y_continuous(labels = label_comma(), expand = expansion(mult = c(0, 0.16))) +
+  scale_fill_manual(values = c("Mean Spending ($)" = "#264653", "Median Spending ($)" = "#E76F51")) +
+  labs(
+    title = "Visualisasi 2A (People -> Product): Perbandingan Mean & Median Belanja Menurut Jumlah Anak",
+    subtitle = "Rumah tangga tanpa anak (0 Anak) membelanjakan lebih dari 2x lipat dibanding rumah tangga dengan anak",
+    x = "Jumlah Tanggungan Anak/Remaja di Rumah",
+    y = "Nilai Belanja 2 Tahun ($)",
+    fill = NULL
+  ) +
+  theme(legend.position = "bottom")
+print(p2_anak)
+
+p2_scatter <- data_eda |>
+  filter(!is.na(Income), Income < 200000, !is.na(Total_Children)) |>
+  mutate(Status_Anak = ifelse(Total_Children == 0, "Tanpa Anak (0)", paste0(Total_Children, " Anak/Remaja"))) |>
+  ggplot(aes(x = Income, y = Total_Spending, color = Status_Anak)) +
+  geom_point(alpha = 0.4, size = 2) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 1.2) +
+  scale_x_continuous(labels = label_comma()) +
+  scale_y_continuous(labels = label_comma()) +
+  scale_color_brewer(palette = "Set1") +
+  labs(
+    title = "Visualisasi 2B (People -> Product): Income vs Total Belanja Berdasarkan Tanggungan Anak",
+    subtitle = "Pelanggan tanpa tanggungan anak memiliki peningkatan nilai belanja paling tajam seiring kenaikan Income",
+    x = "Pendapatan Tahunan (Income)",
+    y = "Total Belanja 2 Tahun (Total_Spending)",
+    color = "Tanggungan Rumah Tangga"
+  )
+print(p2_scatter)
+```
+
+### Tabel & Visualisasi 3 (Product): Kontribusi & Rata-Rata Belanja per Kategori Produk
+
+```{r viz-3-product}
+if (length(vars_spending) > 0) {
+  spending_long <- data_eda |>
+    select(all_of(vars_spending)) |>
+    pivot_longer(everything(), names_to = "Kategori", values_to = "Belanja") |>
+    mutate(Kategori = str_remove(Kategori, "^Mnt")) |>
+    group_by(Kategori) |>
+    summarise(
+      Total_Belanja = sum(Belanja, na.rm = TRUE),
+      Rata2_Belanja = round(mean(Belanja, na.rm = TRUE), 1),
+      Median_Belanja = round(median(Belanja, na.rm = TRUE), 1),
+      Pangsa_Persen = round(100 * sum(Belanja, na.rm = TRUE) / sum(data_eda$Total_Spending, na.rm = TRUE), 1),
+      .groups = "drop"
+    ) |>
+    arrange(desc(Total_Belanja))
+
+  knitr::kable(spending_long, caption = "Tabel 3.5 Ringkasan Kontribusi Belanja per Kategori Produk")
+
+  p3 <- ggplot(spending_long, aes(x = reorder(Kategori, Total_Belanja), y = Total_Belanja, fill = Kategori)) +
+    geom_col(show.legend = FALSE) +
+    geom_text(aes(label = paste0(label_comma()(Total_Belanja), " (", Pangsa_Persen, "%)")), hjust = -0.05, size = 3.5) +
+    coord_flip() +
+    scale_y_continuous(labels = label_comma(), expand = expansion(mult = c(0, 0.22))) +
+    scale_fill_brewer(palette = "Dark2") +
+    labs(
+      title = "Visualisasi 3 (Product): Total Kontribusi & Pangsa Belanja per Kategori Produk",
+      subtitle = "Kategori Wines (~50.2%) dan MeatProducts (~27.5%) menyumbang lebih dari tiga perempat total revenue",
+      x = NULL,
+      y = "Total Belanja 2 Tahun"
+    )
+  print(p3)
+}
+```
+
+### Tabel & Visualisasi 4 (People × Product): Proporsi Kategori Produk per Kelompok Usia
+
+```{r viz-4-age-product}
+ringkasan_usia <- data_eda |>
+  filter(!is.na(Age_approx), Age_approx >= 18, Age_approx <= 95) |>
+  mutate(Kelompok_Usia = cut(Age_approx, breaks = c(17, 30, 45, 60, 100), labels = c("<=30 Thn", "31-45 Thn", "46-60 Thn", ">60 Thn"))) |>
+  group_by(Kelompok_Usia) |>
+  summarise(
+    N = n(),
+    Mean_Income = round(mean(Income[Income < 200000], na.rm = TRUE), 1),
+    Mean_Spending = round(mean(Total_Spending, na.rm = TRUE), 1),
+    Median_Spending = round(median(Total_Spending, na.rm = TRUE), 1),
+    .groups = "drop"
+  )
+
+knitr::kable(ringkasan_usia, caption = "Tabel 3.6 Profil Pendapatan dan Belanja per Kelompok Usia")
+write_csv(ringkasan_usia, "output/ringkasan_usia.csv")
+
+p4 <- data_eda |>
+  filter(!is.na(Age_approx), Age_approx >= 18, Age_approx <= 95) |>
+  mutate(Kelompok_Usia = cut(Age_approx, breaks = c(17, 30, 45, 60, 100), labels = c("<=30 Thn", "31-45 Thn", "46-60 Thn", ">60 Thn"))) |>
+  select(Kelompok_Usia, all_of(vars_spending)) |>
+  pivot_longer(cols = all_of(vars_spending), names_to = "Kategori", values_to = "Belanja") |>
+  mutate(Kategori = str_remove(Kategori, "^Mnt")) |>
+  group_by(Kelompok_Usia, Kategori) |>
+  summarise(Rata2_Belanja = mean(Belanja, na.rm = TRUE), .groups = "drop") |>
+  ggplot(aes(x = Kelompok_Usia, y = Rata2_Belanja, fill = Kategori)) +
+  geom_col(position = "stack") +
+  scale_y_continuous(labels = label_comma()) +
+  scale_fill_brewer(palette = "Dark2") +
+  labs(
+    title = "Visualisasi 4 (People x Product): Rata-Rata Belanja Kategori Produk per Kelompok Usia",
+    subtitle = "Kelompok usia matang (46-60 dan >60 tahun) memiliki rata-rata belanja lebih tinggi terutama pada Wines",
+    x = "Kelompok Usia Pelanggan",
+    y = "Rata-Rata Belanja 2 Tahun",
+    fill = "Kategori Produk"
+  )
+print(p4)
+```
+
+### Tabel & Visualisasi 5 (Promotion): Tingkat Penerimaan per Kampanye (Cmp1–Cmp5 & Response)
+
+```{r viz-5-promotion-rate}
+if (length(vars_campaign) > 0) {
+  campaign_summary <- data_eda |>
+    summarise(across(all_of(vars_campaign), ~ sum(. == 1, na.rm = TRUE))) |>
+    pivot_longer(everything(), names_to = "Kampanye", values_to = "Jumlah_Terima") |>
+    mutate(Rate = Jumlah_Terima / nrow(data_eda))
+
+  knitr::kable(campaign_summary, caption = "Tabel 3.7 Ringkasan Tingkat Penerimaan Kampanye")
+
+  p5 <- ggplot(campaign_summary, aes(x = reorder(Kampanye, Rate), y = Rate, fill = Kampanye == "Response")) +
+    geom_col(show.legend = FALSE) +
+    geom_text(aes(label = paste0(Jumlah_Terima, " (", percent(Rate, accuracy = 0.1), ")")), hjust = -0.1, size = 3.5) +
+    coord_flip() +
+    scale_y_continuous(labels = percent, limits = c(0, 0.22)) +
+    scale_fill_manual(values = c("FALSE" = "#457B9D", "TRUE" = "#E63946")) +
+    labs(
+      title = "Visualisasi 5 (Promotion): Acceptance Rate Setiap Kampanye Promosi",
+      subtitle = "Kampanye terakhir (Response) mencatat tingkat konversi tertinggi (~15%), sedangkan Cmp2 terendah (1.3%)",
+      x = NULL,
+      y = "Tingkat Penerimaan (Acceptance Rate)"
+    )
+  print(p5)
+}
+```
+
+### Tabel & Visualisasi 6 (Promotion ↔ Product/People): Perbandingan Belanja Responden vs Non-Responden
+
+```{r viz-6-promotion-spending}
+ringkasan_respons <- data_eda |>
+  filter(Response %in% c(0, 1)) |>
+  mutate(Status_Respons = ifelse(Response == 1, "Merespons (1)", "Tidak Merespons (0)")) |>
+  group_by(Status_Respons) |>
+  summarise(
+    N = n(),
+    Proporsi_Persen = round(100 * n() / sum(data_eda$Response %in% c(0, 1)), 1),
+    Mean_Income = round(mean(Income[Income < 200000], na.rm = TRUE), 1),
+    Mean_Spending = round(mean(Total_Spending, na.rm = TRUE), 1),
+    Median_Spending = round(median(Total_Spending, na.rm = TRUE), 1),
+    .groups = "drop"
+  )
+
+knitr::kable(ringkasan_respons, caption = "Tabel 3.8 Perbandingan Belanja dan Pendapatan Responden vs Non-Responden")
+write_csv(ringkasan_respons, "output/ringkasan_respons_kampanye.csv")
+
+p6_bar <- ringkasan_respons |>
+  select(Status_Respons, Mean_Spending, Median_Spending) |>
+  pivot_longer(cols = c(Mean_Spending, Median_Spending), names_to = "Statistik", values_to = "Nilai") |>
+  mutate(Statistik = recode(Statistik, Mean_Spending = "Mean Spending ($)", Median_Spending = "Median Spending ($)")) |>
+  ggplot(aes(x = Status_Respons, y = Nilai, fill = Statistik)) +
+  geom_col(position = "dodge", width = 0.6) +
+  geom_text(aes(label = label_comma(accuracy = 1)(Nilai)), position = position_dodge(width = 0.6), vjust = -0.35, size = 3.5) +
+  scale_y_continuous(labels = label_comma(), expand = expansion(mult = c(0, 0.16))) +
+  scale_fill_manual(values = c("Mean Spending ($)" = "#2A9D8F", "Median Spending ($)" = "#E9C46A")) +
+  labs(
+    title = "Visualisasi 6A (Promotion <-> Product): Perbandingan Mean & Median Belanja Berdasarkan Respons",
+    subtitle = "Median belanja responden kampanye terakhir ($1,062) lebih dari 3x lipat non-responden ($314)",
+    x = NULL,
+    y = "Nilai Belanja 2 Tahun ($)",
+    fill = NULL
+  ) +
+  theme(legend.position = "bottom")
+print(p6_bar)
+
+p6_box <- data_eda |>
+  filter(!is.na(Income), Income < 200000) |>
+  mutate(Status_Kampanye = ifelse(Any_Campaign_Accepted == 1, "Menerima >=1 Kampanye", "Tidak Pernah Menerima")) |>
+  ggplot(aes(x = Status_Kampanye, y = Total_Spending, fill = Status_Kampanye)) +
+  geom_boxplot(alpha = 0.85, show.legend = FALSE) +
+  scale_y_continuous(labels = label_comma()) +
+  scale_fill_manual(values = c("#2A9D8F", "#8D99AE")) +
+  labs(
+    title = "Visualisasi 6B (Promotion <-> Product): Sebaran Total Belanja Berdasarkan Respons Seluruh Kampanye",
+    subtitle = "Kelompok penerima >=1 kampanye memiliki distribusi belanja yang jauh lebih tinggi di seluruh kuartil",
+    x = NULL,
+    y = "Total Belanja 2 Tahun (Total_Spending)"
+  )
+print(p6_box)
+```
+
+### Tabel & Visualisasi 7 (Place × Product): Volume Transaksi & Belanja per Kanal (Web, Catalog, Store)
+
+```{r viz-7-place-spending}
+if (length(vars_channel) > 0) {
+  channel_summary <- data_eda |>
+    summarise(across(all_of(vars_channel), ~ sum(., na.rm = TRUE))) |>
+    pivot_longer(everything(), names_to = "Kanal", values_to = "Total_Transaksi") |>
+    mutate(
+      Kanal_Label = recode(Kanal, NumWebPurchases = "Website", NumCatalogPurchases = "Katalog", NumStorePurchases = "Toko Fisik"),
+      Rata2_per_Pelanggan = round(Total_Transaksi / nrow(data_eda), 2),
+      Proporsi = round(100 * Total_Transaksi / sum(Total_Transaksi), 1)
+    )
+  knitr::kable(channel_summary, caption = "Tabel 3.9 Total dan Rata-Rata Frekuensi Pembelian per Kanal")
+
+  p7_bar <- ggplot(channel_summary, aes(x = reorder(Kanal_Label, Total_Transaksi), y = Total_Transaksi, fill = Kanal_Label)) +
+    geom_col(width = 0.55, show.legend = FALSE) +
+    geom_text(aes(label = paste0(label_comma()(Total_Transaksi), " transaksi (", Proporsi, "%)")), hjust = -0.08, size = 3.6) +
+    coord_flip() +
+    scale_y_continuous(labels = label_comma(), expand = expansion(mult = c(0, 0.28))) +
+    scale_fill_manual(values = c("Katalog" = "#E76F51", "Toko Fisik" = "#264653", "Website" = "#2A9D8F")) +
+    labs(
+      title = "Visualisasi 7A (Place): Distribusi Volume dan Pangsa Transaksi Antar Kanal Penjualan",
+      subtitle = "Toko Fisik menyumbang hampir separuh total frekuensi transaksi (46.2%), diikuti Website (32.6%)",
+      x = NULL,
+      y = "Total Frekuensi Pembelian"
+    )
+  print(p7_bar)
+
+  p7_line <- data_eda |>
+    select(Total_Spending, all_of(vars_channel)) |>
+    pivot_longer(cols = all_of(vars_channel), names_to = "Kanal", values_to = "Jumlah_Pembelian") |>
+    mutate(Kanal = recode(Kanal, NumWebPurchases = "Website", NumCatalogPurchases = "Katalog", NumStorePurchases = "Toko Fisik")) |>
+    ggplot(aes(x = Jumlah_Pembelian, y = Total_Spending, color = Kanal)) +
+    geom_jitter(alpha = 0.25, width = 0.25) +
+    geom_smooth(method = "loess", se = FALSE, linewidth = 1.2) +
+    scale_y_continuous(labels = label_comma()) +
+    scale_color_manual(values = c("Katalog" = "#E76F51", "Toko Fisik" = "#264653", "Website" = "#2A9D8F")) +
+    labs(
+      title = "Visualisasi 7B (Place <-> Product): Frekuensi Transaksi per Kanal vs Nilai Total Belanja",
+      subtitle = "Pembelian via Katalog dan Toko Fisik menunjukkan kurva kenaikan nilai belanja yang paling curam",
+      x = "Jumlah Pembelian pada Kanal",
+      y = "Total Belanja 2 Tahun (Total_Spending)",
+      color = "Kanal Pembelian"
+    )
+  print(p7_line)
+}
+```
+
+### Visualisasi 8 (Place × People & Korelasi Multivariat): Kunjungan Website vs Pembelian Web & Matriks Korelasi
+
+```{r viz-8-web-and-corr}
+if (all(c("NumWebVisitsMonth", "NumWebPurchases", "Income") %in% names(data_eda))) {
+  p8a <- data_eda |>
+    filter(!is.na(Income), Income < 200000) |>
+    mutate(Kelompok_Income = ntile(Income, 3) |> recode(`1` = "Income Rendah", `2` = "Income Menengah", `3` = "Income Tinggi")) |>
+    ggplot(aes(x = NumWebVisitsMonth, y = NumWebPurchases, color = Kelompok_Income)) +
+    geom_jitter(alpha = 0.35, width = 0.2, height = 0.2) +
+    geom_smooth(method = "loess", se = FALSE, linewidth = 1.1) +
+    scale_color_brewer(palette = "Set2") +
+    labs(
+      title = "Visualisasi 8A (People x Place): Kunjungan Website Bulanan vs Pembelian Web",
+      subtitle = "Pengunjung web >7x/bulan didominasi kelompok Income rendah dengan konversi transaksi web yang menurun",
+      x = "Kunjungan Website Bulan Terakhir (NumWebVisitsMonth)",
+      y = "Jumlah Pembelian via Web (NumWebPurchases)",
+      color = "Kelompok Pendapatan"
+    )
+  print(p8a)
+}
+
+corr_vars <- intersect(
+  c("Income", "Age_approx", "Total_Children", "Recency", "Total_Spending",
+    "MntWines", "MntMeatProducts", "NumDealsPurchases",
+    "NumWebPurchases", "NumCatalogPurchases", "NumStorePurchases", "NumWebVisitsMonth"),
+  names(data_eda)
+)
+if (length(corr_vars) >= 3) {
+  corr_mat <- cor(data_eda |> select(all_of(corr_vars)), use = "pairwise.complete.obs", method = "spearman")
+  corrplot::corrplot(
+    corr_mat,
+    method = "color",
+    type = "upper",
+    order = "hclust",
+    addCoef.col = "black",
+    number.cex = 0.65,
+    tl.col = "black",
+    tl.cex = 0.8,
+    title = "Visualisasi 8B: Matriks Korelasi Spearman Antar Dimensi People, Product, Promotion & Place",
+    mar = c(0, 0, 2, 0)
+  )
+  write.csv(corr_mat, "output/matriks_korelasi.csv")
+}
+```
+
+## 3.3 Pola Awal & Hipotesis untuk Pengujian Lanjutan
+
+```{r hypotheses}
+hipotesis_awal <- tribble(
+  ~Kode, ~Pola_Awal_EDA, ~Hipotesis_yang_Diuji_Lanjut,
+  "H1", "Income berkorelasi positif kuat dengan Total_Spending, sedangkan keberadaan anak di rumah menurunkan belanja per kapita.", "Pelanggan berpendapatan tinggi tanpa anak merupakan penyumbang pendapatan terbesar (segmen prioritas).",
+  "H2", "Kategori Wines dan MeatProducts mendominasi total belanja (>75%), jauh melampaui Fruits, Fish, dan Sweet.", "Strategi bundling produk Wines & Meat serta penawaran katalog lebih efektif mendorong keranjang belanja bernilai tinggi.",
+  "H3", "Frekuensi kunjungan web bulanan berkorelasi negatif dengan Income dan belanja total, namun berkorelasi positif dengan NumDealsPurchases.", "Pengunjung web berfrekuensi tinggi cenderung merupakan pemburu diskon (deal-seekers) daripada pembeli bernilai besar.",
+  "H4", "Responden kampanye memiliki Income dan Total_Spending jauh lebih tinggi daripada non-responden.", "Respons kampanye dipengaruhi oleh faktor daya beli (Income) sebagai confounder, sehingga evaluasi kampanye perlu mengontrol variabel pendapatan."
+)
+knitr::kable(hipotesis_awal, caption = "Tabel 3.10 Catatan Pola Awal dan Hipotesis Lanjutan")
+```
+
+---
+
+# Modul 4: Memvalidasi Data & Data Cleaning Log
+
+**Fungsi R & Rumus Validasi/Pembersihan yang Digunakan pada Modul 4:**
+
+- **Fungsi Audit Kualitas Data:**
+  - `quantile(x, 0.25)` & `quantile(x, 0.75)`: Menghitung kuartil pertama ($Q_1$) dan kuartil ketiga ($Q_3$) untuk mendeteksi pencilan (*outlier*).
+  - `%in%`: Memvalidasi keanggotaan nilai biner pada himpunan sah $\{0, 1\}$ serta kategori status pernikahan standar.
+  - `dplyr::distinct()`: Menghapus baris duplikat identik secara menyeluruh.
+  - `dplyr::case_when()` & `ifelse()`: Melakukan pemetaan ulang kategori minor (`Marital_Status`) dan mengoreksi nilai anomali.
+  - `dplyr::group_by(Education) |> mutate(Income = ifelse(is.na(Income), median(Income, na.rm = TRUE), Income))`: Melakukan imputasi nilai hilang pada `Income` menggunakan median kelompok pendidikannya.
+  - `dplyr::bind_rows()`: Menggabungkan seluruh catatan aktivitas pembersihan menjadi tabel terstruktur `audit_log`.
+- **Rumus Deteksi Pencilan (*Outlier*) Metode Interquartile Range (IQR):**
+  $$\text{IQR} = Q_3 - Q_1$$
+  $$\text{Batas Bawah (Lower Fence)} = Q_1 - 1.5 \times \text{IQR}, \qquad \text{Batas Atas (Upper Fence)} = Q_3 + 1.5 \times \text{IQR}$$
+  Suatu observasi $x_i$ ditandai sebagai kandidat *outlier* statistik apabila $x_i < \text{Batas Bawah}$ atau $x_i > \text{Batas Atas}$.
+- **Rumus Imputasi Median Bersyarat (*Conditional Median Imputation*):**
+  $$\text{Income}_i^{*} = \begin{cases} \text{Median}(\text{Income} \mid \text{Education} = e_i), & \text{jika } \text{Income}_i = \text{NA} \text{ atau } \text{Income}_i > 200{.}000 \\ \text{Income}_i, & \text{lainnya} \end{cases}$$
+
+## 4.1 Audit Kualitas Data (Kelengkapan, Keunikan, Kewajaran Nilai & Konsistensi)
+
+```{r audit-values}
+vars_binary <- intersect(c("AcceptedCmp1", "AcceptedCmp2", "AcceptedCmp3", "AcceptedCmp4", "AcceptedCmp5", "Response", "Complain"), names(data_raw))
+vars_nonnegative <- intersect(c("Income", "Kidhome", "Teenhome", "Recency", vars_spending, "NumDealsPurchases", vars_channel, "NumWebVisitsMonth", "Z_CostContact", "Z_Revenue"), names(data_raw))
+
+audit_binary <- map_dfr(vars_binary, function(v) tibble(Variabel = v, Invalid = sum(!is.na(data_raw[[v]]) & !(data_raw[[v]] %in% c(0, 1)))))
+audit_negative <- map_dfr(vars_nonnegative, function(v) {
+  x <- suppressWarnings(as.numeric(data_eda[[v]]))
+  tibble(Variabel = v, Negatif = sum(!is.na(x) & x < 0))
+})
+
+flag_iqr <- function(x) {
+  x <- suppressWarnings(as.numeric(x))
+  if (sum(!is.na(x)) < 2) return(rep(FALSE, length(x)))
+  q1 <- quantile(x, 0.25, na.rm = TRUE)
+  q3 <- quantile(x, 0.75, na.rm = TRUE)
+  iqr <- q3 - q1
+  !is.na(x) & (x < q1 - 1.5 * iqr | x > q3 + 1.5 * iqr)
+}
+audit_outlier <- map_dfr(intersect(c("Income", vars_spending, "Recency", "NumWebVisitsMonth"), names(data_eda)), function(v) {
+  tibble(Variabel = v, Outlier_IQR = sum(flag_iqr(data_eda[[v]])))
+})
+
+unreasonable_birth <- if ("Year_Birth" %in% names(data_eda)) sum(!is.na(data_eda$Year_Birth) & (data_eda$Year_Birth < 1925 | data_eda$Year_Birth > 2005)) else 0
+extreme_income <- if ("Income" %in% names(data_eda)) sum(!is.na(data_eda$Income) & data_eda$Income > 200000) else 0
+unusual_marital <- if ("Marital_Status" %in% names(data_eda)) sum(!is.na(data_eda$Marital_Status) & !(trimws(data_eda$Marital_Status) %in% c("Single", "Together", "Married", "Divorced", "Widow"))) else 0
+inconsistent_spend_purch <- sum(data_eda$Total_Spending > 0 & data_eda$Total_Purchases == 0, na.rm = TRUE)
+
+ringkasan_kualitas <- tribble(
+  ~Dimensi_Kualitas, ~Indikator_Pemeriksaan, ~Jumlah_Temuan,
+  "Kelengkapan (Completeness)", "Missing value (NA) pada kolom Income", sum(is.na(data_eda$Income)),
+  "Keunikan (Uniqueness)", "Baris duplikat identik seluruh kolom", sum(duplicated(data_raw)),
+  "Keunikan (Uniqueness)", "ID pelanggan berulang", nrow(id_duplicates),
+  "Kewajaran Nilai (Validity)", "Year_Birth tidak wajar (< 1925 atau > 2005)", unreasonable_birth,
+  "Kewajaran Nilai (Validity)", "Income ekstrem (> 200.000, indikasi anomali entri)", extreme_income,
+  "Kewajaran Nilai (Validity)", "Nilai negatif pada variabel kuantitatif non-negatif", sum(audit_negative$Negatif),
+  "Kewajaran Nilai (Validity)", "Kategori Marital_Status tidak standar (Alone, Absurd, YOLO)", unusual_marital,
+  "Kewajaran Nilai (Validity)", "Nilai indikator biner di luar {0, 1} (mis. Response = 9)", sum(audit_binary$Invalid),
+  "Konsistensi (Consistency)", "Total_Spending > 0 namun Total_Purchases == 0", inconsistent_spend_purch
+)
+knitr::kable(ringkasan_kualitas, caption = "Tabel 4.1 Audit 4 Dimensi Kualitas Data")
+knitr::kable(audit_outlier, caption = "Tabel 4.2 Deteksi Outlier Metode IQR")
+
+write_csv(audit_binary, "output/audit_binary.csv")
+write_csv(audit_negative, "output/audit_nilai_negatif.csv")
+write_csv(audit_outlier, "output/audit_outlier_iqr.csv")
+```
+
+## 4.2 Cleaning & Data Cleaning Log Dinamis
+
+Strategi pembersihan data diterapkan secara terukur dan transparan:
+- **Standardisasi tipe & label:** `Income` dikonversi menjadi numerik, `Dt_Customer` menjadi `Date`, spasi berlebih (*whitespace*) dibersihkan, serta penulisan `Education` diseragamkan (`graduation` → `Graduation`, `MASTER` → `Master`, `Phd` → `PhD`).
+- **Penanganan missing value & anomali domain:**
+  - `Income` yang hilang (*missing*) maupun ekstrem tidak wajar (`> 200.000`, seperti `666666`) ditandai pada kolom `Income_Imputed_Flag` lalu diimputasi dengan **median Income per tingkat `Education`** agar tetap menjaga jumlah sampel dan tidak mendistorsi agregasi rata-rata.
+  - `Year_Birth < 1925` (usia > 90–100 tahun pada snapshot) dikoreksi menggunakan **median `Year_Birth`**.
+  - Kategori minor `Marital_Status` (`"Alone"` digabung ke `"Single"`; `"Absurd"` dan `"YOLO"` digabung ke `"Other"`).
+  - Nilai biner tidak valid di luar `{0, 1}` (misalnya `Response = 9`) dikoreksi menjadi `0` (tidak merespons) dan dicatat dalam *cleaning log*.
+- **Outlier belanja wajar & kolom konstan:** Outlier nilai belanja (`Mnt*`) dipertahankan karena mencerminkan pelanggan berdaya beli tinggi yang sah, sedangkan kolom konstan (`Z_CostContact`, `Z_Revenue`) dicatat untuk tidak dipakai pada analisis segmentasi.
+
+```{r cleaning}
+data_clean <- data_raw
+audit_log_list <- list()
+
+log_action <- function(tahap, objek, temuan, jumlah, tindakan, alasan, status = "Diterapkan") {
+  audit_log_list[[length(audit_log_list) + 1]] <<- tibble(
+    No = length(audit_log_list) + 1,
+    Tahap = tahap,
+    Objek = objek,
+    Temuan = temuan,
+    Jumlah_Terdampak = as.integer(jumlah),
+    Tindakan = tindakan,
+    Alasan = alasan,
+    Status = status
+  )
+}
+
+if ("Income" %in% names(data_clean)) {
+  before <- as.character(data_clean$Income)
+  after <- parse_number(before)
+  failed <- sum(!is.na(before) & trimws(before) != "" & is.na(after))
+  data_clean$Income <- after
+  log_action("Standardisasi Tipe", "Income", paste("Parsing numerik; gagal:", failed), failed,
+             "Income diubah menjadi numeric", "Diperlukan untuk analisis statistik dan perhitungan daya beli", "Diterapkan")
+}
+
+if ("Dt_Customer" %in% names(data_clean)) {
+  before <- as.character(data_clean$Dt_Customer)
+  after <- suppressWarnings(dmy(before))
+  failed <- sum(!is.na(before) & trimws(before) != "" & is.na(after))
+  data_clean$Dt_Customer <- after
+  log_action("Standardisasi Tipe", "Dt_Customer", paste("Parsing tanggal dmy; gagal:", failed), failed,
+             "Konversi ke Date", "Tanggal diperlukan untuk menghitung lama berlangganan", "Diterapkan")
+}
+
+char_cols <- names(data_clean)[vapply(data_clean, is.character, logical(1))]
+trim_cells <- 0
+for (v in char_cols) {
+  before <- data_clean[[v]]
+  after <- trimws(before)
+  trim_cells <- trim_cells + sum(!is.na(before) & before != after)
+  data_clean[[v]] <- after
+}
+log_action("Normalisasi Teks", "Kolom character", paste("Sel trim whitespace:", trim_cells), trim_cells,
+           "Trim spasi awal/akhir", "Mencegah duplikasi label kategori", "Diterapkan")
+
+if ("Education" %in% names(data_clean)) {
+  before_edu <- data_clean$Education
+  after_edu <- dplyr::recode(
+    stringr::str_to_title(before_edu),
+    "Phd" = "PhD",
+    "2n Cycle" = "2n Cycle"
+  )
+  changed_edu <- sum(!is.na(before_edu) & before_edu != after_edu)
+  data_clean$Education <- after_edu
+  log_action("Konsistensi Kategori", "Education", paste("Inkonsistensi kapitalisasi (graduation/MASTER/Phd):", changed_edu), changed_edu,
+             "Seragamkan penulisan ke Title Case standar (Graduation, Master, PhD, Basic, 2n Cycle)",
+             "Mencegah pemecahan kategori pendidikan yang sama", "Diterapkan")
+}
+
+n0 <- nrow(data_clean)
+data_clean <- distinct(data_clean)
+dup_removed <- n0 - nrow(data_clean)
+log_action("Keunikan Data", "Seluruh kolom", paste("Baris duplikat identik:", dup_removed), dup_removed,
+           "Hapus baris duplikat identik", "Menghindari double counting", "Diterapkan")
+
+if ("Year_Birth" %in% names(data_clean)) {
+  idx_birth <- which(!is.na(data_clean$Year_Birth) & (data_clean$Year_Birth < 1925 | data_clean$Year_Birth > 2005))
+  med_birth <- median(data_clean$Year_Birth[data_clean$Year_Birth >= 1925 & data_clean$Year_Birth <= 2005], na.rm = TRUE)
+  data_clean$Year_Birth[idx_birth] <- med_birth
+  log_action("Kewajaran Nilai", "Year_Birth", "Tahun lahir < 1925 (anomali usia > 90 tahun)", length(idx_birth),
+             paste0("Ganti dengan median tahun lahir (", med_birth, ")"), "Tahun lahir 1893-1900 tidak wajar untuk pelanggan aktif", "Diterapkan")
+}
+
+if ("Marital_Status" %in% names(data_clean)) {
+  idx_ms <- which(data_clean$Marital_Status %in% c("Alone", "Absurd", "YOLO"))
+  data_clean <- data_clean |>
+    mutate(Marital_Status = case_when(
+      Marital_Status == "Alone" ~ "Single",
+      Marital_Status %in% c("Absurd", "YOLO") ~ "Other",
+      TRUE ~ Marital_Status
+    ))
+  log_action("Konsistensi Kategori", "Marital_Status", "Kategori minor/tidak standar (Alone, Absurd, YOLO)", length(idx_ms),
+             "Gabungkan Alone -> Single; Absurd & YOLO -> Other", "Menstandarkan kategori status pernikahan", "Diterapkan")
+}
+
+invalid_bin_total <- 0
+for (bv in vars_binary) {
+  idx_inv <- which(!is.na(data_clean[[bv]]) & !(data_clean[[bv]] %in% c(0, 1)))
+  if (length(idx_inv) > 0) {
+    data_clean[[bv]][idx_inv] <- 0
+    invalid_bin_total <- invalid_bin_total + length(idx_inv)
+  }
+}
+log_action("Kewajaran Nilai", "Indikator Biner (Cmp1-5, Response, Complain)", paste("Nilai di luar {0,1}:", invalid_bin_total),
+           invalid_bin_total, "Rekode nilai tidak valid (mis. 9) menjadi 0", "Menjaga integritas kolom indikator biner", "Diterapkan")
+
+if ("Income" %in% names(data_clean)) {
+  n_na_inc <- sum(is.na(data_clean$Income))
+  n_ext_inc <- sum(!is.na(data_clean$Income) & data_clean$Income > 200000)
+  global_med_inc <- median(data_clean$Income[data_clean$Income <= 200000], na.rm = TRUE)
+  data_clean <- data_clean |>
+    mutate(
+      Income_Imputed_Flag = as.integer(is.na(Income) | Income > 200000),
+      Income = ifelse(Income > 200000, NA_real_, Income)
+    ) |>
+    group_by(Education) |>
+    mutate(Income = ifelse(is.na(Income), coalesce(median(Income, na.rm = TRUE), global_med_inc), Income)) |>
+    ungroup()
+  log_action("Kelengkapan & Kewajaran", "Income", paste0("Missing NA (", n_na_inc, ") dan outlier ekstrem >200.000 (", n_ext_inc, ")"),
+             n_na_inc + n_ext_inc, "Imputasi median Income per Education + tambah kolom flag",
+             "Menjaga kelengkapan record sekaligus mencegah distorsi nilai ekstrem (666666)", "Diterapkan")
+}
+
+log_action("Audit Outlier Spending", "Variabel Mnt*", paste("Outlier IQR terdeteksi:", sum(audit_outlier$Outlier_IQR)),
+           sum(audit_outlier$Outlier_IQR), "Dipertahankan tanpa penghapusan",
+           "Mencerminkan variasi daya beli alami pelanggan VIP/high-spender", "Review")
+
+log_action("Audit Konsistensi", "Total_Spending vs Total_Purchases", "Belanja > 0 dengan jumlah pembelian = 0",
+           inconsistent_spend_purch, "Dipertahankan & dicatat untuk verifikasi sistem POS",
+           "Kemungkinan transaksi khusus atau penyesuaian saldo", "Review")
+
+audit_log <- bind_rows(audit_log_list)
+knitr::kable(audit_log, caption = "Tabel 4.3 Data Cleaning Log Lengkap")
+write_csv(audit_log, "output/audit_log_preparasi.csv")
+```
+
+---
+
+# Modul 5: Menentukan Objek Data & Segmentasi Pelanggan
+
+**Fungsi R & Rumus Matematis yang Digunakan pada Modul 5:**
+
+- **Fungsi Feature Engineering & Segmentasi:**
+  - `lubridate::year()`, `lubridate::days()`, `difftime(..., units = "days")`: Menghitung usia pelanggan serta selisih hari berlangganan (*tenure*) dari tanggal snapshot.
+  - `dplyr::mutate()`, `rowSums(across(all_of(...)))`: Membentuk variabel komposit belanja, frekuensi transaksi, dan responsivitas kampanye secara vektorisasi.
+  - `dplyr::case_when()`: Menerapkan aturan logika bercabang (*business rules*) untuk mengklasifikasikan setiap pelanggan ke dalam 4 segmen strategis.
+- **Rumus Matematis Variabel Turunan (*Feature Engineering*):**
+  1. $\text{Age} = \text{Tahun\_Snapshot} - \text{Year\_Birth}$
+  2. $\text{Tenure\_Days} = \text{Tanggal\_Snapshot} - \text{Dt\_Customer}$ (dalam satuan hari)
+  3. $\text{Total\_Children} = \text{Kidhome} + \text{Teenhome}$
+  4. $\text{Family\_Size} = \text{Total\_Children} + \begin{cases} 2, & \text{jika } \text{Marital\_Status} \in \{\text{Married}, \text{Together}\} \\ 1, & \text{lainnya} \end{cases}$
+  5. $\text{Total\_Spending} = \text{MntWines} + \text{MntFruits} + \text{MntMeatProducts} + \text{MntFishProducts} + \text{MntSweetProducts} + \text{MntGoldProds}$
+  6. $\text{Total\_Purchases} = \text{NumWebPurchases} + \text{NumCatalogPurchases} + \text{NumStorePurchases}$
+  7. $\text{Avg\_Basket\_Value (AOV)} = \begin{cases} \dfrac{\text{Total\_Spending}}{\text{Total\_Purchases}}, & \text{jika } \text{Total\_Purchases} > 0 \\ 0, & \text{jika } \text{Total\_Purchases} = 0 \end{cases}$
+  8. $\text{Total\_Campaign\_Accepted} = \sum_{k=1}^{5} \text{AcceptedCmp}_k + \text{Response}$
+  9. $\text{Deals\_Share} = \begin{cases} \dfrac{\text{NumDealsPurchases}}{\text{Total\_Purchases} + \text{NumDealsPurchases}}, & \text{jika } (\text{Total\_Purchases} + \text{NumDealsPurchases}) > 0 \\ 0, & \text{lainnya} \end{cases}$
+  10. $\text{Web\_Purchase\_Share} = \begin{cases} \dfrac{\text{NumWebPurchases}}{\text{Total\_Purchases}}, & \text{jika } \text{Total\_Purchases} > 0 \\ 0, & \text{lainnya} \end{cases}$
+- **Formulasi Aturan Segmentasi Pelanggan (*Business Rules*):**
+  Dengan ambang batas $\tilde{I} = \text{Median}(\text{Income})$ dan $\tilde{S} = \text{Median}(\text{Total\_Spending})$:
+  $$\text{Segmen}_i = \begin{cases}
+  \text{1. VIP High-Spenders}, & \text{jika } \text{Total\_Spending}_i \ge \tilde{S} \;\land\; \text{Total\_Children}_i = 0 \\
+  \text{2. Affluent Family}, & \text{jika } \text{Total\_Spending}_i \ge \tilde{S} \;\land\; \text{Total\_Children}_i > 0 \\
+  \text{3. Potential / Under-Monetized}, & \text{jika } \text{Total\_Spending}_i < \tilde{S} \;\land\; \text{Income}_i \ge \tilde{I} \\
+  \text{4. Budget / Deal-Oriented}, & \text{jika } \text{Total\_Spending}_i < \tilde{S} \;\land\; \text{Income}_i < \tilde{I}
+  \end{cases}$$
+
+## 5.1 Unit Analisis & Variabel Turunan (*Feature Engineering*)
+
+- **Unit Analisis:** Individu pelanggan unik (`ID`), merepresentasikan profil demografi rumah tangga serta akumulasi transaksi dan respons kampanye selama 2 tahun.
+- **Variabel Turunan & Justifikasi Bisnis:**
+
+```{r feature-engineering}
+ref_date <- max(data_clean$Dt_Customer, na.rm = TRUE) + days(1)
+
+data_prepared <- data_clean |>
+  mutate(
+    Age = year(ref_date) - Year_Birth,
+    Tenure_Days = as.numeric(difftime(ref_date, Dt_Customer, units = "days")),
+    Total_Children = Kidhome + Teenhome,
+    Family_Size = Total_Children + ifelse(Marital_Status %in% c("Married", "Together"), 2, 1),
+    Total_Spending = rowSums(across(all_of(vars_spending)), na.rm = TRUE),
+    Total_Purchases = rowSums(across(all_of(vars_channel)), na.rm = TRUE),
+    Avg_Basket_Value = ifelse(Total_Purchases > 0, Total_Spending / Total_Purchases, 0),
+    Total_Campaign_Accepted = rowSums(across(all_of(vars_campaign)), na.rm = TRUE),
+    Deals_Share = ifelse((Total_Purchases + NumDealsPurchases) > 0, NumDealsPurchases / (Total_Purchases + NumDealsPurchases), 0),
+    Web_Purchase_Share = ifelse(Total_Purchases > 0, NumWebPurchases / Total_Purchases, 0)
+  )
+
+justifikasi_fitur <- tribble(
+  ~Variabel_Turunan, ~Rumus_Perhitungan, ~Justifikasi_Bisnis,
+  "Age", "Tahun_Snapshot - Year_Birth", "Mengukur usia pelanggan secara akurat sesuai tanggal snapshot dataset",
+  "Tenure_Days", "Tanggal_Snapshot - Dt_Customer", "Mengukur lama berlangganan (loyalitas waktu) sejak pelanggan terdaftar",
+  "Total_Children & Family_Size", "Kidhome + Teenhome (+1 atau +2 dewasa)", "Mengukur beban tanggungan keluarga yang memengaruhi alokasi belanja rumah tangga",
+  "Total_Spending", "Jumlah MntWines s.d. MntGoldProds", "Metrik utama nilai kontribusi pendapatan (Monetary) tiap pelanggan selama 2 tahun",
+  "Total_Purchases", "NumWebPurchases + NumCatalogPurchases + NumStorePurchases", "Metrik total frekuensi transaksi (Frequency) lintas seluruh kanal penjualan",
+  "Avg_Basket_Value", "Total_Spending / Total_Purchases", "Mengukur rata-rata nilai belanja per transaksi (Average Order Value)",
+  "Total_Campaign_Accepted", "Jumlah AcceptedCmp1-5 + Response", "Mengukur total responsivitas pelanggan terhadap seluruh kampanye promosi",
+  "Deals_Share", "NumDealsPurchases / (Total_Purchases + NumDealsPurchases)", "Mengukur ketergantungan pelanggan terhadap pembelian berbasis diskon",
+  "Web_Purchase_Share", "NumWebPurchases / Total_Purchases", "Mengukur proporsi transaksi digital pelanggan melalui situs web dibanding total kanal"
+)
+knitr::kable(justifikasi_fitur, caption = "Tabel 5.1 Spesifikasi dan Justifikasi Variabel Turunan")
+```
+
+## 5.2 Segmentasi Pelanggan Berbasis Aturan Bisnis (*Business Rules*)
+
+Sesuai panduan studi kasus, segmentasi disusun menggunakan **aturan bisnis yang transparan dan mudah ditindaklanjuti tim pemasaran** berdasarkan kombinasi **daya beli (`Income`)**, **nilai belanja (`Total_Spending`)**, dan **struktur keluarga (`Total_Children`)** menggunakan ambang batas median dataset:
+
+```{r business-rule-segmentation}
+med_income <- median(data_prepared$Income, na.rm = TRUE)
+med_spending <- median(data_prepared$Total_Spending, na.rm = TRUE)
+
+data_prepared <- data_prepared |>
+  mutate(
+    Segment_Pelanggan = case_when(
+      Total_Spending >= med_spending & Total_Children == 0 ~ "1. VIP High-Spenders (Belanja Tinggi, Tanpa Anak)",
+      Total_Spending >= med_spending & Total_Children > 0  ~ "2. Affluent Family (Belanja Tinggi, Dengan Anak)",
+      Total_Spending < med_spending  & Income >= med_income ~ "3. Potential / Under-Monetized (Income Tinggi, Belanja Rendah)",
+      TRUE ~ "4. Budget / Deal-Oriented (Income & Belanja Rendah)"
+    )
+  )
+
+profil_segmen <- data_prepared |>
+  group_by(Segment_Pelanggan) |>
+  summarise(
+    Jumlah_Pelanggan = n(),
+    Proporsi_Pelanggan = round(100 * n() / nrow(data_prepared), 1),
+    Kontribusi_Revenue = round(100 * sum(Total_Spending) / sum(data_prepared$Total_Spending), 1),
+    Median_Income = round(median(Income), 0),
+    Median_Spending = round(median(Total_Spending), 0),
+    Rata2_Basket_Value = round(mean(Avg_Basket_Value), 1),
+    Rata2_Purchases = round(mean(Total_Purchases), 1),
+    Rata2_WebVisits = round(mean(NumWebVisitsMonth), 1),
+    Deals_Share_Persen = round(100 * mean(Deals_Share), 1),
+    Campaign_Accept_Rate = round(100 * mean(Total_Campaign_Accepted > 0), 1),
+    .groups = "drop"
+  )
+knitr::kable(profil_segmen, caption = "Tabel 5.2 Karakteristik Lengkap 4 Segmen Pelanggan Berbasis Aturan Bisnis")
+write_csv(profil_segmen, "output/profil_segmen_pelanggan.csv")
+```
+
+### Visualisasi 9, 10 & 11: Karakteristik Segmen Pelanggan, Kategori Produk & Kanal Pembelian
+
+```{r viz-segments}
+p_seg1 <- profil_segmen |>
+  select(Segment_Pelanggan, Proporsi_Pelanggan, Kontribusi_Revenue) |>
+  pivot_longer(cols = c(Proporsi_Pelanggan, Kontribusi_Revenue), names_to = "Metrik", values_to = "Persentase") |>
+  mutate(Metrik = recode(Metrik, Proporsi_Pelanggan = "Pangsa Jumlah Pelanggan (%)", Kontribusi_Revenue = "Kontribusi Total Belanja (%)")) |>
+  ggplot(aes(x = Segment_Pelanggan, y = Persentase, fill = Metrik)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = paste0(Persentase, "%")), position = position_dodge(width = 0.9), hjust = -0.1, size = 3.5) +
+  coord_flip() +
+  scale_y_continuous(limits = c(0, 75)) +
+  scale_fill_manual(values = c("#2A9D8F", "#264653")) +
+  labs(
+    title = "Visualisasi 9 (Segmentasi): Perbandingan Pangsa Populasi vs Kontribusi Revenue per Segmen",
+    subtitle = "Segmen VIP High-Spenders menyumbang porsi pendapatan jauh melampaui proporsi populasinya",
+    x = NULL,
+    y = "Persentase (%)",
+    fill = NULL
+  )
+print(p_seg1)
+
+p_seg2 <- data_prepared |>
+  select(Segment_Pelanggan, all_of(vars_spending)) |>
+  pivot_longer(cols = all_of(vars_spending), names_to = "Kategori", values_to = "Belanja") |>
+  mutate(Kategori = str_remove(Kategori, "^Mnt")) |>
+  group_by(Segment_Pelanggan, Kategori) |>
+  summarise(Rata2_Belanja = mean(Belanja, na.rm = TRUE), .groups = "drop") |>
+  ggplot(aes(x = reorder(Kategori, Rata2_Belanja), y = Rata2_Belanja, fill = Segment_Pelanggan)) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  scale_y_continuous(labels = label_comma()) +
+  scale_fill_brewer(palette = "Dark2") +
+  labs(
+    title = "Visualisasi 10 (Segmentasi x Product): Rata-Rata Belanja Kategori Produk per Segmen",
+    subtitle = "Segmen VIP High-Spenders dan Affluent Family mendominasi kategori Wines dan MeatProducts",
+    x = NULL,
+    y = "Rata-Rata Nilai Belanja (2 Tahun)",
+    fill = "Segmen Pelanggan"
+  )
+print(p_seg2)
+
+p_seg3 <- data_prepared |>
+  select(Segment_Pelanggan, all_of(vars_channel)) |>
+  pivot_longer(cols = all_of(vars_channel), names_to = "Kanal", values_to = "Transaksi") |>
+  mutate(Kanal = recode(Kanal, NumWebPurchases = "Website", NumCatalogPurchases = "Katalog", NumStorePurchases = "Toko Fisik")) |>
+  group_by(Segment_Pelanggan, Kanal) |>
+  summarise(Rata2_Transaksi = mean(Transaksi, na.rm = TRUE), .groups = "drop") |>
+  ggplot(aes(x = Segment_Pelanggan, y = Rata2_Transaksi, fill = Kanal)) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  scale_fill_manual(values = c("Katalog" = "#E76F51", "Toko Fisik" = "#264653", "Website" = "#2A9D8F")) +
+  labs(
+    title = "Visualisasi 11 (Segmentasi x Place): Rata-Rata Frekuensi Pembelian Kanal per Segmen",
+    subtitle = "Kanal Katalog digunakan sangat intensif oleh VIP High-Spenders dibanding segmen lainnya",
+    x = NULL,
+    y = "Rata-Rata Frekuensi Transaksi",
+    fill = "Kanal Pembelian"
+  )
+print(p_seg3)
+```
+
+---
+
+# Modul 6: Business Intelligence, Analisis Korelasi vs Kausalitas & Confounder
+
+**Fungsi R & Rumus KPI yang Digunakan pada Modul 6:**
+
+- **Fungsi Agregasi KPI:** `nrow()`, `sum()`, `mean()`, `median()`, `round()`, dan `format(..., big.mark = ",")`.
+- **Rumus Metrik KPI Dashboard:**
+  - **Total Nilai Belanja:** $\text{Total Revenue} = \sum_{i=1}^{N} \text{Total\_Spending}_i$
+  - **Average Basket Value (AOV):** $\overline{\text{AOV}} = \frac{1}{N} \sum_{i=1}^{N} \text{Avg\_Basket\_Value}_i$
+  - **Overall Campaign Conversion Rate:** $\text{Conversion Rate} = \frac{\sum_{i=1}^{N} \mathbb{I}(\text{Total\_Campaign\_Accepted}_i > 0)}{N} \times 100\%$
+  - **Pangsa Kanal Toko Fisik:** $\text{Share}_{\text{Store}} = \frac{\sum_{i=1}^{N} \text{NumStorePurchases}_i}{\sum_{i=1}^{N} \text{Total\_Purchases}_i} \times 100\%$
+
+## 6.1 KPI Utama untuk Dashboard Business Intelligence
+
+Dataset bersih `output/marketing_campaign_prepared.csv` siap dihubungkan ke dashboard interaktif (Shiny / Power BI / Looker Studio) dengan filter utama: **Segmen Pelanggan**, **Pendidikan**, **Status Pernikahan**, **Jumlah Anak**, dan **Rentang Pendapatan**:
+
+```{r bi-kpis}
+kpi_dashboard <- tribble(
+  ~KPI_Utama, ~Nilai_Aktual, ~Deskripsi_Metrik,
+  "Total Pelanggan Tervalidasi", format(nrow(data_prepared), big.mark = ","), "Jumlah pelanggan unik pada clean dataset",
+  "Total Nilai Belanja (2 Tahun)", format(round(sum(data_prepared$Total_Spending), 0), big.mark = ","), "Akumulasi belanja seluruh kategori produk",
+  "Rata-Rata / Median Belanja", paste0(round(mean(data_prepared$Total_Spending), 1), " / ", round(median(data_prepared$Total_Spending), 1)), "Perbandingan rata-rata dan nilai tengah belanja pelanggan",
+  "Average Basket Value (AOV)", as.character(round(mean(data_prepared$Avg_Basket_Value), 1)), "Rata-rata nilai belanja per transaksi pembelian",
+  "Campaign Conversion Rate", paste0(round(100 * mean(data_prepared$Total_Campaign_Accepted > 0), 1), "%"), "Proporsi pelanggan yang menerima minimal 1 kampanye",
+  "Kanal Transaksi Dominan", paste0("Toko Fisik (", round(100 * sum(data_prepared$NumStorePurchases) / sum(data_prepared$Total_Purchases), 1), "%)"), "Proporsi transaksi tertinggi dibanding Web & Katalog"
+)
+knitr::kable(kpi_dashboard, caption = "Tabel 6.1 Ringkasan KPI Utama Dashboard Business Intelligence")
+```
+
+## 6.2 Insight Lintas Dimensi, Korelasi vs Kausalitas & Faktor Pengganggu (*Confounder*)
+
+```{r insight-table}
+insight_bi <- tribble(
+  ~No, ~Insight_Utama_People_Product_Promotion_Place, ~Evaluasi_Korelasi_vs_Kausalitas, ~Faktor_Pengganggu_Confounder_dan_Keterbatasan,
+  "Insight 1", "Pelanggan segmen VIP High-Spenders (pendapatan di atas median tanpa tanggungan anak) menjadi kontributor pendapatan utama, dengan konsentrasi belanja pada kategori Wines & MeatProducts serta frekuensi tinggi di Toko Fisik dan Katalog.", "Korelasi positif kuat antara daya beli (Income), ketiadaan anak, dan belanja produk premium. Hubungan ini merupakan pola segmentasi daya beli, bukan efek kausal tunggal dari salah satu kanal penjualan.", "Confounder: Tingkat pendapatan (Income) dan komposisi keluarga (Total_Children) secara bersamaan memengaruhi pemilihan kanal katalog maupun pembelian produk premium.",
+  "Insight 2", "Pelanggan yang menerima penawaran kampanye (terutama Response / kampanye terakhir) memiliki median belanja hampir 3x lipat lebih tinggi dibandingkan pelanggan yang tidak pernah merespons kampanye.", "Terdapat asosiasi positif yang jelas antara respons kampanye dan nilai belanja, tetapi belum membuktikan kausalitas murni karena penawaran kampanye tidak menggunakan kelompok kontrol acak (A/B test).", "Confounder: Baseline daya beli & loyalitas pelanggan. Pelanggan berpendapatan tinggi memang lebih aktif berbelanja sekaligus lebih responsif terhadap penawaran premium.",
+  "Insight 3", "Kunjungan situs web bulanan (NumWebVisitsMonth) berkorelasi negatif dengan total belanja dan penggunaan katalog, namun berkorelasi positif dengan rasio transaksi diskon (Deals_Share).", "Korelasi negatif antara kunjungan web dan total belanja bukan berarti website menurunkan penjualan, melainkan mencerminkan perbedaan segmen pengguna kanal.", "Confounder: Sensitivitas harga & tingkat pendapatan. Segmen Budget / Deal-Oriented sering mengunjungi situs web untuk memantau promo diskon dengan nilai transaksi per keranjang yang kecil."
+)
+knitr::kable(insight_bi, caption = "Tabel 6.2 Rumusan Insight BI, Evaluasi Kausalitas, dan Confounder")
+```
+
+---
+
+# Modul 7: Rekomendasi Strategis Terukur & Keterbatasan Analisis
+
+## 7.1 Rekomendasi Strategi Pemasaran Konkret & Terukur
+
+```{r recommendations}
+last_cmp_rate <- round(100 * mean(data_prepared$Response == 1, na.rm = TRUE), 1)
+
+rekomendasi_strategis <- tribble(
+  ~ID, ~Segmen_Target, ~Aksi_Strategis_Konkret, ~Kanal_Fokus, ~Target_KPI_Terukur,
+  "R1", "VIP High-Spenders & Affluent Family", "Buat program loyalitas eksklusif (VIP Wine & Gourmet Club) dengan paket bundling Wines + MeatProducts dan akses prioritas katalog tanpa mengandalkan diskon harga.", "Katalog & Toko Fisik", "Mempertahankan tingkat retensi segmen VIP >= 90% dan menaikkan Average Basket Value (AOV) sebesar 10-15% dalam 2 kuartal.",
+  "R2", "Budget / Deal-Oriented (Pengunjung Web Tinggi)", "Terapkan kampanye retargeting otomatis dan promo diskon bertingkat (minimum spend bundle) bagi pelanggan dengan >5 kunjungan website/bulan agar keranjang belanja meningkat.", "Website & CRM", "Meningkatkan rasio konversi kunjungan web ke pembelian (Web Purchase Conversion) sebesar 15-20% dalam 3 bulan.",
+  "R3", "Potential / Under-Monetized & Evaluasi Kampanye", "Ganti pengiriman kampanye massal menjadi penargetan berbasis segmen, serta terapkan A/B Testing (kelompok perlakuan vs kontrol acak) pada kampanye berikutnya sambil mencatat biaya per kontak.", "Omnichannel (CRM)", paste0("Menurunkan biaya kampanye terbuang hingga 25% dan meningkatkan campaign acceptance rate terakhir dari ", last_cmp_rate, "% menjadi >= 20%.")
+)
+knitr::kable(rekomendasi_strategis, caption = "Tabel 7.1 Rencana Rekomendasi Strategi Pemasaran")
+```
+
+## 7.2 Keterbatasan Analisis
+
+1. **Data Observasional (Tanpa Eksperimen Acak):** Ketiadaan *randomized control group* pada kampanye 1–6 membatasi klaim kausalitas langsung atas dampak promosi terhadap kenaikan belanja.
+2. **Ketiadaan Data Biaya & Margin:** Variabel `Z_CostContact` dan `Z_Revenue` bernilai konstan sehingga perhitungan *Return on Marketing Investment (ROMI)* aktual per kampanye belum dapat dilakukan.
+3. **Agregasi Periode 2 Tahun:** Data belanja merupakan akumulasi 2 tahun tanpa rincian tanggal tiap transaksi sehingga tren musiman tidak dapat dianalisis.
+
+---
+
+# Ekspor Seluruh Artefak ke Folder `output/`
+
+**Fungsi R yang Digunakan pada Tahap Ekspor:**
+
+- `readr::write_csv()`: Menyimpan dataset bersih (`marketing_campaign_clean.csv`), dataset siap analisis (`marketing_campaign_prepared.csv`), log pembersihan data, serta seluruh tabel ringkasan statistik ke dalam folder `output/`.
+- `file.exists()` & `file.copy()`: Menyalin file aplikasi interaktif `app.R` ke direktori `output/` apabila tersedia.
+
+```{r export}
+tipe_data_mentah <- tibble(
+  Kolom = names(data_raw),
+  Class_R = vapply(data_raw, function(x) paste(class(x), collapse = "/"), character(1)),
+  Missing = vapply(data_raw, function(x) sum(is.na(x)), integer(1))
+)
+tipe_data_bersih <- tibble(
+  Kolom = names(data_clean),
+  Class_R = vapply(data_clean, function(x) paste(class(x), collapse = "/"), character(1)),
+  Missing = vapply(data_clean, function(x) sum(is.na(x)), integer(1))
+)
+missing_akhir <- tibble(
+  Variabel = names(data_clean),
+  Missing = vapply(data_clean, function(x) sum(is.na(x)), integer(1)),
+  Persentase = round(100 * vapply(data_clean, function(x) mean(is.na(x)), numeric(1)), 2)
+) |> arrange(desc(Missing))
+
+write_csv(data_clean, "output/marketing_campaign_clean.csv")
+write_csv(data_prepared, "output/marketing_campaign_prepared.csv")
+write_csv(data_raw, "output/data_raw_copy.csv")
+write_csv(tipe_data_mentah, "output/tipe_data_mentah.csv")
+write_csv(tipe_data_bersih, "output/tipe_data_bersih.csv")
+write_csv(kamus_data, "output/kamus_data.csv")
+write_csv(audit_log, "output/audit_log_preparasi.csv")
+write_csv(audit_binary, "output/audit_binary.csv")
+write_csv(audit_negative, "output/audit_nilai_negatif.csv")
+write_csv(audit_outlier, "output/audit_outlier_iqr.csv")
+write_csv(missing_awal, "output/audit_missing_awal.csv")
+write_csv(missing_akhir, "output/audit_missing_akhir.csv")
+write_csv(stat_numerik, "output/statistik_numerik.csv")
+write_csv(frekuensi_kategorik, "output/frekuensi_kategorik.csv")
+write_csv(profil_segmen, "output/profil_segmen_pelanggan.csv")
+write_csv(rekomendasi_strategis, "output/rekomendasi_strategis.csv")
+
+if (file.exists("app.R")) file.copy("app.R", "output/app.R", overwrite = TRUE)
+cat("Ekspor selesai. Seluruh dataset dan gambar grafik tersimpan di folder 'output/' dan 'output/figures/'.\n")
+```
