@@ -2,10 +2,17 @@
 # Disusun sesuai FR.IA.04A (Modul 1 - Modul 7)
 # Alur Analisis: Ringkasan 4P -> PB1 (People) -> PB2 & PB3 (Product & Promotion) -> PB4 & PB5 (Place & Digital) -> Segmentasi Bisnis -> Insight & Rekomendasi -> PB6 (Kualitas Data)
 
-packages <- c("shiny", "bslib", "tidyverse", "readr", "scales", "lubridate", "DT")
-need <- packages[!packages %in% rownames(installed.packages())]
-if (length(need)) install.packages(need, repos = "https://cloud.r-project.org")
-invisible(lapply(packages, library, character.only = TRUE))
+library(shiny)
+library(bslib)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(stringr)
+library(tibble)
+library(readr)
+library(scales)
+library(lubridate)
+library(DT)
 
 # 1. Pemuatan Data (Prioritaskan dataset bersih dari Rmd)
 candidate_files <- c(
@@ -19,7 +26,7 @@ candidate_files <- c(
 file_data <- candidate_files[file.exists(candidate_files)][1]
 
 if (is.na(file_data)) {
-  stop("Dataset tidak ditemukan. Letakkan 'marketing_campaign_prepared.csv' atau 'marketing_campaign.csv' di folder kerja atau folder output/.")
+  stop("Dataset tidak ditemukan. Letakkan 'marketing_campaign_prepared.csv' atau 'marketing_campaign_peserta.csv' di folder kerja atau folder output/.")
 }
 
 first_line <- readLines(file_data, n = 1, warn = FALSE)
@@ -35,7 +42,7 @@ if ("Income" %in% names(df0)) {
   df0$Income <- readr::parse_number(as.character(df0$Income))
 }
 if ("Dt_Customer" %in% names(df0)) {
-  df0$Dt_Customer <- suppressWarnings(parse_date_time(as.character(df0$Dt_Customer), orders = c("ymd", "dmy", "mdy")))
+  df0$Dt_Customer <- as.Date(suppressWarnings(parse_date_time(as.character(df0$Dt_Customer), orders = c("ymd", "dmy", "mdy"))))
 }
 if ("Education" %in% names(df0)) {
   df0$Education <- dplyr::recode(stringr::str_to_title(trimws(df0$Education)), "Phd" = "PhD", "2n Cycle" = "2n Cycle")
@@ -90,7 +97,21 @@ if (!"Deals_Share" %in% names(df0) && "NumDealsPurchases" %in% names(df0)) {
                             df0$NumDealsPurchases / (df0$Total_Purchases + df0$NumDealsPurchases), 0)
 }
 
-# 3. Segmentasi Berbasis Aturan Bisnis (Digunakan pada Tab Segmentasi, bukan di awal EDA)
+# Batas kelompok Income global agar konsisten saat difilter
+inc_valid <- df0$Income[is.finite(df0$Income) & df0$Income < 200000]
+inc_tertiles <- quantile(inc_valid, probs = c(1/3, 2/3), na.rm = TRUE)
+df0 <- df0 |>
+  mutate(
+    Kelompok_Income = case_when(
+      is.na(Income) | Income >= 200000 ~ NA_character_,
+      Income <= inc_tertiles[1] ~ "Income Rendah",
+      Income <= inc_tertiles[2] ~ "Income Menengah",
+      TRUE ~ "Income Tinggi"
+    ),
+    Kelompok_Income = factor(Kelompok_Income, levels = c("Income Rendah", "Income Menengah", "Income Tinggi"))
+  )
+
+# 3. Segmentasi Berbasis Aturan Bisnis (Modul 5)
 if ("Segment_Pelanggan" %in% names(df0)) {
   df0$Segmen <- df0$Segment_Pelanggan
 } else if (!"Segmen" %in% names(df0)) {
@@ -127,8 +148,13 @@ audit_log_df <- load_optional_csv(c("output/audit_log_preparasi.csv", "audit_log
 kamus_df     <- load_optional_csv(c("output/kamus_data.csv", "kamus_data.csv"))
 rekom_df     <- load_optional_csv(c("output/rekomendasi_strategis.csv", "rekomendasi_strategis.csv"))
 
-fmt <- function(x) scales::comma(round(x), big.mark = ",", decimal.mark = ".")
-percent_fmt <- function(x) scales::percent(x, accuracy = 0.1)
+# Fungsi format aman dari NA/NaN
+fmt <- function(x) {
+  ifelse(is.na(x) | !is.finite(x), "-", scales::comma(round(x), big.mark = ",", decimal.mark = "."))
+}
+percent_fmt <- function(x) {
+  ifelse(is.na(x) | !is.finite(x), "-", scales::percent(x, accuracy = 0.1))
+}
 choice_all <- function(x) c("Semua" = "ALL", sort(unique(na.omit(as.character(x)))))
 
 inc_range <- range(df0$Income[df0$Income < 200000], na.rm = TRUE)
@@ -143,6 +169,7 @@ ui <- page_navbar(
     "SANTAPAN NUSANTARA RETAIL",
     span(" | Customer Personality BI (FR.IA.04A)", style = "font-weight:300;font-size:14px;margin-left:10px")
   ),
+  fillable = FALSE,
   theme = bs_theme(
     version = 5,
     bootswatch = "flatly",
@@ -171,7 +198,7 @@ ui <- page_navbar(
     selectInput("edu", "Pendidikan (Education)", choice_all(df0$Education)),
     selectInput("mar", "Status Pernikahan", choice_all(df0$Marital_Status)),
     selectInput("children", "Tanggungan Anak", c("Semua" = "ALL", "Tanpa Anak (0)" = "0", "1 Anak / Remaja" = "1", ">= 2 Anak / Remaja" = "2+")),
-    sliderInput("income", "Rentang Income ($)", min = floor(inc_range[1]), max = ceiling(inc_range[2]), value = c(floor(inc_range[1]), ceiling(inc_range[2]))),
+    sliderInput("income", "Rentang Income ($)", min = floor(inc_range[1]), max = ceiling(inc_range[2]), value = c(floor(inc_range[1]), ceiling(inc_range[2])), step = 500),
     sliderInput("recency", "Recency (Hari Terakhir)", min = rec_range[1], max = rec_range[2], value = rec_range, step = 1),
     selectInput("campaign", "Respons Kampanye Terakhir", choices = c("Semua" = "ALL", "Merespons (1)" = "1", "Tidak Merespons (0)" = "0")),
     selectInput("segmen", "Filter Segmen (Opsional)", choice_all(df0$Segmen)),
@@ -182,7 +209,7 @@ ui <- page_navbar(
     )
   ),
   
-  # TAB 1: Ringkasan 4P (Gambaran Umum Tiap Dimensi Sebelum Segmentasi)
+  # TAB 1: Ringkasan 4P
   nav_panel(
     "Ringkasan 4P",
     layout_columns(
@@ -216,7 +243,7 @@ ui <- page_navbar(
     )
   ),
   
-  # TAB 2: PB1 — Dimensi People (Demografi Lengkap)
+  # TAB 2: PB1 — Dimensi People
   nav_panel(
     "PB1: People (Demografi)",
     div(class = "answer-banner",
@@ -319,7 +346,7 @@ ui <- page_navbar(
     )
   ),
   
-  # TAB 5: Segmentasi Pelanggan (Modul 5 — Tahap Lanjutan Setelah EDA PB1-PB5)
+  # TAB 5: Segmentasi Pelanggan (Modul 5)
   nav_panel(
     "Segmentasi Pelanggan (Modul 5)",
     div(class = "answer-banner",
@@ -435,16 +462,16 @@ server <- function(input, output, session) {
   # KPI Cards
   output$k_customers <- renderText(fmt(nrow(d())))
   output$k_income <- renderText({
-    if (nrow(d()) && any(is.finite(d()$Income))) {
+    if (nrow(d()) > 0 && any(is.finite(d()$Income))) {
       paste0("$", fmt(median(d()$Income, na.rm = TRUE)), " (Avg $", fmt(mean(d()$Income, na.rm = TRUE)), ")")
-    } else "NA"
+    } else "-"
   })
   output$k_spending <- renderText({
-    if (nrow(d())) {
+    if (nrow(d()) > 0) {
       paste0("$", fmt(sum(d()$Total_Spending, na.rm = TRUE)), " (AOV $", round(mean(d()$Avg_Basket_Value, na.rm = TRUE), 1), ")")
-    } else "NA"
+    } else "-"
   })
-  output$k_response <- renderText(if ("Response" %in% names(d()) && nrow(d())) percent_fmt(mean(d()$Response, na.rm = TRUE)) else "NA")
+  output$k_response <- renderText(if ("Response" %in% names(d()) && nrow(d()) > 0) percent_fmt(mean(d()$Response, na.rm = TRUE)) else "-")
   
   # Dynamic Narrative Answers for PB1 - PB5
   output$ans_pb1 <- renderText({
@@ -459,19 +486,19 @@ server <- function(input, output, session) {
   
   output$ans_pb23 <- renderText({
     x <- d()
-    if (nrow(x) == 0) return("Data kosong untuk filter saat ini.")
+    if (nrow(x) == 0 || sum(x[, spend_vars], na.rm = TRUE) == 0) return("Data tidak cukup untuk filter saat ini.")
     prod_tot <- colSums(x[, spend_vars], na.rm = TRUE)
     top_p <- str_remove(names(which.max(prod_tot)), "^Mnt")
     pct_p <- round(100 * max(prod_tot) / sum(prod_tot), 1)
-    resp_med <- median(x$Total_Spending[x$Response == 1], na.rm = TRUE)
-    nonresp_med <- median(x$Total_Spending[x$Response == 0], na.rm = TRUE)
+    resp_med <- if (any(x$Response == 1, na.rm = TRUE)) median(x$Total_Spending[x$Response == 1], na.rm = TRUE) else NA_real_
+    nonresp_med <- if (any(x$Response == 0, na.rm = TRUE)) median(x$Total_Spending[x$Response == 0], na.rm = TRUE) else NA_real_
     paste0("Ringkasan Terfilter: Kategori ", top_p, " menyumbang ", pct_p, "% total belanja. ",
            "Median belanja responden kampanye terakhir ($", fmt(resp_med), ") vs non-responden ($", fmt(nonresp_med), ").")
   })
   
   output$ans_pb45 <- renderText({
     x <- d()
-    if (nrow(x) == 0) return("Data kosong untuk filter saat ini.")
+    if (nrow(x) == 0 || sum(x[, channel_vars], na.rm = TRUE) == 0) return("Data tidak cukup untuk filter saat ini.")
     ch_tot <- colSums(x[, channel_vars], na.rm = TRUE)
     ch_names <- c(NumStorePurchases = "Toko Fisik", NumWebPurchases = "Website", NumCatalogPurchases = "Katalog")
     top_c <- ch_names[names(which.max(ch_tot))]
@@ -480,11 +507,11 @@ server <- function(input, output, session) {
   })
   
   # ============================================================================
-  # TAB 1: RINGKASAN 4P (TANPA SEGMEN)
+  # TAB 1: RINGKASAN 4P
   # ============================================================================
   output$ov_people_children <- renderPlot({
     x <- d()
-    validate(need(nrow(x) > 0, "Data tidak cukup."))
+    validate(need(nrow(x) > 0, "Data tidak cukup untuk filter saat ini."))
     x |>
       mutate(Kelompok_Anak = ifelse(Total_Children >= 3, ">= 3 Anak", paste0(Total_Children, " Anak"))) |>
       group_by(Kelompok_Anak) |>
@@ -502,7 +529,7 @@ server <- function(input, output, session) {
   
   output$ov_product_share <- renderPlot({
     x <- d()
-    validate(need(nrow(x) > 0 && length(spend_vars) > 0, "Data produk tidak tersedia."))
+    validate(need(nrow(x) > 0 && length(spend_vars) > 0 && sum(x[, spend_vars], na.rm = TRUE) > 0, "Data produk tidak tersedia."))
     x |>
       summarise(across(all_of(spend_vars), ~ sum(.x, na.rm = TRUE))) |>
       pivot_longer(everything(), names_to = "Kategori", values_to = "Total") |>
@@ -535,7 +562,7 @@ server <- function(input, output, session) {
   
   output$ov_place_share <- renderPlot({
     x <- d()
-    validate(need(nrow(x) > 0 && length(channel_vars) > 0, "Data kanal tidak tersedia."))
+    validate(need(nrow(x) > 0 && length(channel_vars) > 0 && sum(x[, channel_vars], na.rm = TRUE) > 0, "Data kanal tidak tersedia."))
     x |>
       summarise(across(all_of(channel_vars), ~ sum(.x, na.rm = TRUE))) |>
       pivot_longer(everything(), names_to = "Kanal", values_to = "Transaksi") |>
@@ -554,18 +581,21 @@ server <- function(input, output, session) {
   })
   
   # ============================================================================
-  # TAB 2: PB1 — PEOPLE (USIA, PENDIDIKAN, STATUS NIKAH, INCOME, ANAK)
+  # TAB 2: PB1 — PEOPLE
   # ============================================================================
   output$pb1_income_spending <- renderPlot({
     x <- d() |> filter(is.finite(Income), is.finite(Total_Spending), Income < 200000)
-    validate(need(nrow(x) > 2, "Data tidak cukup."))
-    ggplot(x, aes(Income, Total_Spending)) +
+    validate(need(nrow(x) > 0, "Data tidak cukup."))
+    p <- ggplot(x, aes(Income, Total_Spending)) +
       geom_point(alpha = 0.35, color = "#1e3a8a", size = 1.8) +
-      geom_smooth(method = "loess", se = TRUE, color = "#e16248", fill = "#fecaca", linewidth = 1.1) +
       scale_x_continuous(labels = label_comma()) +
       scale_y_continuous(labels = label_comma()) +
       labs(x = "Pendapatan Tahunan / Income ($)", y = "Total Belanja 2 Tahun ($)") +
       theme_minimal(base_size = 11.5)
+    if (n_distinct(x$Income) >= 10) {
+      p <- p + geom_smooth(method = "loess", se = TRUE, color = "#e16248", fill = "#fecaca", linewidth = 1.1)
+    }
+    p
   })
   
   output$pb1_children <- renderPlot({
@@ -643,7 +673,7 @@ server <- function(input, output, session) {
   # ============================================================================
   output$pb2_product_bar <- renderPlot({
     x <- d()
-    validate(need(nrow(x) > 0 && length(spend_vars) > 0, "Data produk tidak tersedia."))
+    validate(need(nrow(x) > 0 && length(spend_vars) > 0 && sum(x[, spend_vars], na.rm = TRUE) > 0, "Data produk tidak tersedia."))
     x |>
       summarise(across(all_of(spend_vars), ~ sum(.x, na.rm = TRUE))) |>
       pivot_longer(everything(), names_to = "Kategori", values_to = "Total") |>
@@ -704,13 +734,16 @@ server <- function(input, output, session) {
   
   output$pb3_deals_spending <- renderPlot({
     x <- d() |> filter(is.finite(NumDealsPurchases), is.finite(Total_Spending))
-    validate(need(nrow(x) > 2, "Data diskon tidak cukup."))
-    ggplot(x, aes(NumDealsPurchases, Total_Spending)) +
+    validate(need(nrow(x) > 0, "Data diskon tidak cukup."))
+    p <- ggplot(x, aes(NumDealsPurchases, Total_Spending)) +
       geom_jitter(alpha = 0.35, width = 0.2, color = "#457b9d", size = 1.8) +
-      geom_smooth(method = "loess", se = TRUE, color = "#e16248", fill = "#fecaca") +
       scale_y_continuous(labels = label_comma()) +
       labs(x = "Jumlah Pembelian Menggunakan Diskon (NumDealsPurchases)", y = "Total Belanja 2 Tahun ($)") +
       theme_minimal(base_size = 11.5)
+    if (n_distinct(x$NumDealsPurchases) >= 6) {
+      p <- p + geom_smooth(method = "loess", se = TRUE, color = "#e16248", fill = "#fecaca")
+    }
+    p
   })
   
   # ============================================================================
@@ -718,7 +751,7 @@ server <- function(input, output, session) {
   # ============================================================================
   output$pb4_channel_vol <- renderPlot({
     x <- d()
-    validate(need(nrow(x) > 0 && length(channel_vars) > 0, "Data kanal tidak tersedia."))
+    validate(need(nrow(x) > 0 && length(channel_vars) > 0 && sum(x[, channel_vars], na.rm = TRUE) > 0, "Data kanal tidak tersedia."))
     x |>
       summarise(across(all_of(channel_vars), ~ sum(.x, na.rm = TRUE))) |>
       pivot_longer(everything(), names_to = "Kanal", values_to = "Total") |>
@@ -739,12 +772,12 @@ server <- function(input, output, session) {
   
   output$pb4_channel_curve <- renderPlot({
     x <- d()
-    validate(need(nrow(x) > 2 && length(channel_vars) > 0, "Data tidak cukup."))
-    x |>
+    validate(need(nrow(x) >= 10 && length(channel_vars) > 0, "Data terlalu sedikit untuk membentuk kurva tren."))
+    long_ch <- x |>
       select(Total_Spending, all_of(channel_vars)) |>
       pivot_longer(-Total_Spending, names_to = "Kanal", values_to = "Frekuensi") |>
-      mutate(Kanal = recode(Kanal, NumWebPurchases = "Website", NumCatalogPurchases = "Katalog", NumStorePurchases = "Toko Fisik")) |>
-      ggplot(aes(Frekuensi, Total_Spending, color = Kanal)) +
+      mutate(Kanal = recode(Kanal, NumWebPurchases = "Website", NumCatalogPurchases = "Katalog", NumStorePurchases = "Toko Fisik"))
+    ggplot(long_ch, aes(Frekuensi, Total_Spending, color = Kanal)) +
       geom_smooth(method = "loess", se = FALSE, linewidth = 1.25) +
       scale_color_manual(values = c("Toko Fisik" = "#1e3a8a", "Website" = "#0d9488", "Katalog" = "#e16248")) +
       scale_y_continuous(labels = label_comma()) +
@@ -754,31 +787,35 @@ server <- function(input, output, session) {
   })
   
   output$pb5_web_visits_purch <- renderPlot({
-    x <- d() |> filter(is.finite(NumWebVisitsMonth), is.finite(NumWebPurchases), is.finite(Income), Income < 200000)
-    validate(need(nrow(x) > 5, "Data kunjungan web tidak cukup."))
-    x |>
-      mutate(Kelompok_Income = factor(ntile(Income, 3), labels = c("Income Rendah", "Income Menengah", "Income Tinggi"))) |>
-      ggplot(aes(NumWebVisitsMonth, NumWebPurchases, color = Kelompok_Income)) +
+    x <- d() |> filter(is.finite(NumWebVisitsMonth), is.finite(NumWebPurchases), !is.na(Kelompok_Income))
+    validate(need(nrow(x) > 0, "Data kunjungan web tidak cukup."))
+    p <- ggplot(x, aes(NumWebVisitsMonth, NumWebPurchases, color = Kelompok_Income)) +
       geom_jitter(alpha = 0.35, width = 0.2, height = 0.2, size = 1.7) +
-      geom_smooth(method = "loess", se = FALSE, linewidth = 1.1) +
-      scale_color_brewer(palette = "Set1") +
+      scale_color_brewer(palette = "Set1", drop = FALSE) +
       labs(x = "Kunjungan Website Bulan Terakhir (NumWebVisitsMonth)", y = "Pembelian via Web (NumWebPurchases)", color = "Kelompok Income") +
       theme_minimal(base_size = 11.5) +
       theme(legend.position = "bottom")
+    if (nrow(x) >= 15) {
+      p <- p + geom_smooth(method = "loess", se = FALSE, linewidth = 1.1)
+    }
+    p
   })
   
   output$pb5_web_deals <- renderPlot({
     x <- d() |> filter(is.finite(NumWebVisitsMonth), is.finite(NumDealsPurchases))
-    validate(need(nrow(x) > 3, "Data kunjungan web & diskon tidak cukup."))
-    ggplot(x, aes(NumWebVisitsMonth, NumDealsPurchases)) +
+    validate(need(nrow(x) > 0, "Data kunjungan web & diskon tidak cukup."))
+    p <- ggplot(x, aes(NumWebVisitsMonth, NumDealsPurchases)) +
       geom_jitter(alpha = 0.35, width = 0.2, height = 0.2, color = "#0d9488", size = 1.7) +
-      geom_smooth(method = "loess", se = TRUE, color = "#1e3a8a", fill = "#dbeafe") +
       labs(x = "Kunjungan Website Bulan Terakhir (NumWebVisitsMonth)", y = "Jumlah Pembelian Diskon (NumDealsPurchases)") +
       theme_minimal(base_size = 11.5)
+    if (n_distinct(x$NumWebVisitsMonth) >= 6) {
+      p <- p + geom_smooth(method = "loess", se = TRUE, color = "#1e3a8a", fill = "#dbeafe")
+    }
+    p
   })
   
   # ============================================================================
-  # TAB 5: SEGMENTASI PELANGGAN (MODUL 5 — LANJUTAN)
+  # TAB 5: SEGMENTASI PELANGGAN (MODUL 5)
   # ============================================================================
   output$seg_rev_share <- renderPlot({
     x <- d()
@@ -804,7 +841,7 @@ server <- function(input, output, session) {
   
   output$seg_product_mix <- renderPlot({
     x <- d()
-    validate(need(nrow(x) > 0 && length(spend_vars) > 0, "Data tidak cukup."))
+    validate(need(nrow(x) > 0 && length(spend_vars) > 0 && sum(x[, spend_vars], na.rm = TRUE) > 0, "Data tidak cukup."))
     x |>
       group_by(Segmen_Short) |>
       summarise(across(all_of(spend_vars), ~ sum(.x, na.rm = TRUE)), .groups = "drop") |>
@@ -838,18 +875,19 @@ server <- function(input, output, session) {
   output$seg_summary_table <- renderTable({
     x <- d()
     validate(need(nrow(x) > 0, "Data kosong."))
+    tot_rev <- sum(x$Total_Spending, na.rm = TRUE)
     x |>
       group_by(Segmen = Segmen_Short) |>
       summarise(
         N = n(),
         `Pangsa (%)` = round(100 * n() / nrow(x), 1),
-        `Revenue (%)` = round(100 * sum(Total_Spending, na.rm = TRUE) / sum(x$Total_Spending, na.rm = TRUE), 1),
+        `Revenue (%)` = ifelse(tot_rev > 0, round(100 * sum(Total_Spending, na.rm = TRUE) / tot_rev, 1), 0),
         `Med Income` = fmt(median(Income, na.rm = TRUE)),
         `Med Spend` = fmt(median(Total_Spending, na.rm = TRUE)),
         `Resp (%)` = round(100 * mean(Response == 1, na.rm = TRUE), 1),
         .groups = "drop"
       )
-  })
+  }, digits = 1)
   
   # ============================================================================
   # TAB 6: REKOMENDASI (MODUL 7)
