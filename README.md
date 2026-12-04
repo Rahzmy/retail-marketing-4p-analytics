@@ -216,7 +216,6 @@ Ringkasan struktur dataset utama:
 Selain kode aplikasi dan skrip analisis, repositori ini dilengkapi dokumen laporan dan presentasi pada direktori `docs/`:
 
 - **Laporan Hasil Analisis Data (PDF):** [`docs/Laporan_Hasil_Analisis_Data_Customer_Personality.pdf`](docs/Laporan_Hasil_Analisis_Data_Customer_Personality.pdf)
-- **Presentasi Hasil Analisis Data (PPTX):** [`docs/Presentasi_Hasil_Analisis_Data_Customer_Personality.pptx`](docs/Presentasi_Hasil_Analisis_Data_Customer_Personality.pptx)
 
 ## Penulis
 
