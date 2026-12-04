@@ -194,6 +194,7 @@ Jika ingin mereproduksi proses pembersihan data dari awal dan memperbarui isi fo
 ```r
 rmarkdown::render("eda_data_cleaning.Rmd")
 ```
+- **Laporan Hasil Analisis Data & Cleaning (HTML):** [Buka Laporan Interaktif EDA & Cleaning](https://rahmadazmy.github.io/retail-marketing-4p-analytics-bnsp-project/eda_data_cleaning.html)
 
 ### 4. Jalankan aplikasi dashboard
 
